@@ -1,0 +1,48 @@
+package com.hankyleisplay.rootdeck.data.preferences
+
+import android.content.Context
+import android.content.SharedPreferences
+import com.hankyleisplay.rootdeck.domain.model.AppLanguage
+import com.hankyleisplay.rootdeck.domain.model.AppSettings
+import com.hankyleisplay.rootdeck.domain.model.ThemeMode
+import com.hankyleisplay.rootdeck.domain.repository.SettingsRepository
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+
+class SharedPreferencesSettingsRepository(
+    context: Context,
+) : SettingsRepository {
+
+    private val prefs: SharedPreferences =
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    private val settings = MutableStateFlow(readSettings())
+
+    override fun observeSettings(): StateFlow<AppSettings> = settings.asStateFlow()
+
+    override suspend fun setThemeMode(mode: ThemeMode) {
+        prefs.edit().putString(KEY_THEME_MODE, mode.name).apply()
+        settings.update { it.copy(themeMode = mode) }
+    }
+
+    override suspend fun setLanguage(language: AppLanguage) {
+        prefs.edit().putString(KEY_LANGUAGE, language.name).apply()
+        settings.update { it.copy(language = language) }
+    }
+
+    private fun readSettings(): AppSettings {
+        val rawTheme = prefs.getString(KEY_THEME_MODE, ThemeMode.DARK.name)
+        val rawLanguage = prefs.getString(KEY_LANGUAGE, AppLanguage.ZH_TW.name)
+        val themeMode = ThemeMode.entries.firstOrNull { it.name == rawTheme } ?: ThemeMode.DARK
+        val language = AppLanguage.entries.firstOrNull { it.name == rawLanguage } ?: AppLanguage.ZH_TW
+        return AppSettings(themeMode = themeMode, language = language)
+    }
+
+    companion object {
+        const val PREFS_NAME = "rootdeck_settings"
+        const val KEY_THEME_MODE = "theme_mode"
+        const val KEY_LANGUAGE = "language"
+    }
+}
