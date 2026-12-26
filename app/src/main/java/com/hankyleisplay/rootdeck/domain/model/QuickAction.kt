@@ -11,4 +11,6 @@ data class QuickActionResult(
     val action: QuickActionType,
     val executedInMockMode: Boolean,
     val timestampEpochMs: Long,
+    val success: Boolean = true,
+    val errorMessage: String? = null,
 )

@@ -19,6 +19,17 @@ enum class ModuleIconType {
     SYSTEM,
 }
 
+data class OperationResult(
+    val success: Boolean,
+    val errorMessage: String? = null,
+)
+
+data class ModuleInstallResult(
+    val success: Boolean,
+    val output: String,
+    val errorMessage: String? = null,
+)
+
 data class RootModule(
     val id: String,
     val name: String,
@@ -32,9 +43,15 @@ data class RootModule(
     val isEnabled: Boolean,
     val initiallyEnabled: Boolean = isEnabled,
     val iconType: ModuleIconType,
+    val isMarkedForRemoval: Boolean = false,
+    val initiallyMarkedForRemoval: Boolean = isMarkedForRemoval,
+    val isPendingUpdate: Boolean = false,
 ) {
     val pendingReboot: Boolean
-        get() = isEnabled != initiallyEnabled
+        get() = (isEnabled != initiallyEnabled) ||
+            (isMarkedForRemoval != initiallyMarkedForRemoval) ||
+            isMarkedForRemoval ||
+            isPendingUpdate
 }
 
 fun filterModules(

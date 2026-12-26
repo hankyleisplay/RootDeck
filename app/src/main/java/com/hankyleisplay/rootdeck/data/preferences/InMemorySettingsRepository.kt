@@ -24,4 +24,8 @@ class InMemorySettingsRepository(
     override suspend fun setLanguage(language: AppLanguage) {
         settings.update { it.copy(language = language) }
     }
+
+    override suspend fun setUseMockMode(enabled: Boolean) {
+        settings.update { it.copy(useMockMode = enabled) }
+    }
 }

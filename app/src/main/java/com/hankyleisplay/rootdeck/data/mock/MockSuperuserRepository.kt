@@ -1,7 +1,9 @@
 package com.hankyleisplay.rootdeck.data.mock
 
+import com.hankyleisplay.rootdeck.domain.model.OperationResult
 import com.hankyleisplay.rootdeck.domain.model.SuPolicy
 import com.hankyleisplay.rootdeck.domain.model.SuperuserApp
+import com.hankyleisplay.rootdeck.domain.model.SuperuserCapabilities
 import com.hankyleisplay.rootdeck.domain.repository.SuperuserRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -13,10 +15,15 @@ class MockSuperuserRepository(
 ) : SuperuserRepository {
 
     private val apps = MutableStateFlow(initialApps)
+    private val capabilities = MutableStateFlow(SuperuserCapabilities(canModify = true))
 
     override fun observeSuperuserApps(): StateFlow<List<SuperuserApp>> = apps.asStateFlow()
 
-    override suspend fun setPolicy(packageName: String, policy: SuPolicy): Boolean {
+    override fun observeCapabilities(): StateFlow<SuperuserCapabilities> = capabilities.asStateFlow()
+
+    override suspend fun refreshPolicies(): OperationResult = OperationResult(success = true)
+
+    override suspend fun setPolicy(packageName: String, policy: SuPolicy): OperationResult {
         var found = false
         apps.update { list ->
             list.map { app ->
@@ -28,10 +35,14 @@ class MockSuperuserRepository(
                 }
             }
         }
-        return found
+        return if (found) {
+            OperationResult(success = true)
+        } else {
+            OperationResult(success = false, errorMessage = "找不到套件：$packageName")
+        }
     }
 
-    override suspend fun setLogging(packageName: String, enabled: Boolean): Boolean {
+    override suspend fun setLogging(packageName: String, enabled: Boolean): OperationResult {
         var found = false
         apps.update { list ->
             list.map { app ->
@@ -43,6 +54,10 @@ class MockSuperuserRepository(
                 }
             }
         }
-        return found
+        return if (found) {
+            OperationResult(success = true)
+        } else {
+            OperationResult(success = false, errorMessage = "找不到套件：$packageName")
+        }
     }
 }

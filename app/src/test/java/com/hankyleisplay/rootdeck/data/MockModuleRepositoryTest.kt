@@ -20,13 +20,12 @@ class MockModuleRepositoryTest {
         assertFalse(initial.pendingReboot)
 
         val updated = repo.setModuleEnabled("zygisk_next", enabled = false)
-        assertTrue(updated)
+        assertTrue(updated.success)
 
         val afterDisable = repo.observeModules().value.first { it.id == "zygisk_next" }
         assertFalse(afterDisable.isEnabled)
         assertTrue(afterDisable.pendingReboot)
 
-        // Toggling back clears pendingReboot
         repo.setModuleEnabled("zygisk_next", enabled = true)
         val afterReEnable = repo.observeModules().value.first { it.id == "zygisk_next" }
         assertTrue(afterReEnable.isEnabled)
@@ -34,12 +33,28 @@ class MockModuleRepositoryTest {
     }
 
     @Test
-    fun setModuleEnabledReturnsFalseForUnknownModule() = runTest {
+    fun setModuleMarkedForRemovalUpdatesStateAndPendingRebootFlag() = runTest {
+        val repo = MockModuleRepository()
+        val markRes = repo.setModuleMarkedForRemoval("tricky_store", marked = true)
+        assertTrue(markRes.success)
+        val afterMark = repo.observeModules().value.first { it.id == "tricky_store" }
+        assertTrue(afterMark.isMarkedForRemoval)
+        assertTrue(afterMark.pendingReboot)
+
+        val undoRes = repo.setModuleMarkedForRemoval("tricky_store", marked = false)
+        assertTrue(undoRes.success)
+        val afterUndo = repo.observeModules().value.first { it.id == "tricky_store" }
+        assertFalse(afterUndo.isMarkedForRemoval)
+        assertFalse(afterUndo.pendingReboot)
+    }
+
+    @Test
+    fun setModuleEnabledReturnsFailureForUnknownModule() = runTest {
         val repo = MockModuleRepository()
         val snapshotBefore = repo.observeModules().value
 
         val updated = repo.setModuleEnabled("does_not_exist", enabled = false)
-        assertFalse(updated)
+        assertFalse(updated.success)
         assertEquals(snapshotBefore, repo.observeModules().value)
     }
 

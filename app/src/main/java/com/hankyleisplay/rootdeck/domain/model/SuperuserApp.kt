@@ -19,6 +19,20 @@ enum class AppIconType {
     NETWORK,
 }
 
+enum class SuperuserNotice {
+    NONE,
+    KSU_READ_ONLY,
+    KSU_UNSUPPORTED,
+    APATCH_READ_ONLY,
+    MAGISK_DB_ERROR,
+}
+
+data class SuperuserCapabilities(
+    val canModify: Boolean = true,
+    val notice: SuperuserNotice = SuperuserNotice.NONE,
+    val detailMessage: String? = null,
+)
+
 data class SuperuserApp(
     val uid: Int,
     val packageName: String,

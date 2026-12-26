@@ -9,4 +9,5 @@ interface SettingsRepository {
     fun observeSettings(): StateFlow<AppSettings>
     suspend fun setThemeMode(mode: ThemeMode)
     suspend fun setLanguage(language: AppLanguage)
+    suspend fun setUseMockMode(enabled: Boolean)
 }

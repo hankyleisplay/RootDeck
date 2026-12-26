@@ -32,17 +32,28 @@ class SharedPreferencesSettingsRepository(
         settings.update { it.copy(language = language) }
     }
 
+    override suspend fun setUseMockMode(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_USE_MOCK_MODE, enabled).apply()
+        settings.update { it.copy(useMockMode = enabled) }
+    }
+
     private fun readSettings(): AppSettings {
         val rawTheme = prefs.getString(KEY_THEME_MODE, ThemeMode.DARK.name)
         val rawLanguage = prefs.getString(KEY_LANGUAGE, AppLanguage.ZH_TW.name)
+        val useMockMode = prefs.getBoolean(KEY_USE_MOCK_MODE, false)
         val themeMode = ThemeMode.entries.firstOrNull { it.name == rawTheme } ?: ThemeMode.DARK
         val language = AppLanguage.entries.firstOrNull { it.name == rawLanguage } ?: AppLanguage.ZH_TW
-        return AppSettings(themeMode = themeMode, language = language)
+        return AppSettings(
+            themeMode = themeMode,
+            language = language,
+            useMockMode = useMockMode,
+        )
     }
 
     companion object {
         const val PREFS_NAME = "rootdeck_settings"
         const val KEY_THEME_MODE = "theme_mode"
         const val KEY_LANGUAGE = "language"
+        const val KEY_USE_MOCK_MODE = "use_mock_mode"
     }
 }

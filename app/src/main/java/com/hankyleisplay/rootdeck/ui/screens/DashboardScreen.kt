@@ -6,6 +6,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,6 +25,8 @@ import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeveloperBoard
+import androidx.compose.material.icons.rounded.GppBad
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
@@ -33,6 +37,7 @@ import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -57,10 +62,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.hankyleisplay.rootdeck.domain.model.DeviceInfo
 import com.hankyleisplay.rootdeck.domain.model.QuickActionType
+import com.hankyleisplay.rootdeck.domain.model.RootAccessState
 import com.hankyleisplay.rootdeck.domain.model.RootStatus
 import com.hankyleisplay.rootdeck.domain.model.SystemIntegrity
 import com.hankyleisplay.rootdeck.ui.components.DeckCard
 import com.hankyleisplay.rootdeck.ui.components.MockModeBanner
+import com.hankyleisplay.rootdeck.ui.components.NoRootDegradationCard
 import com.hankyleisplay.rootdeck.ui.components.SectionHeader
 import com.hankyleisplay.rootdeck.ui.components.StatusPill
 import com.hankyleisplay.rootdeck.ui.i18n.AppStrings
@@ -75,12 +82,16 @@ import kotlin.math.sin
 fun DashboardScreen(
     uiState: DashboardUiState,
     onRefresh: () -> Unit,
+    onSwitchToMockMode: () -> Unit,
+    onSwitchToRealMode: () -> Unit,
     onQuickActionClick: (QuickActionType) -> Unit,
     onConfirmQuickAction: () -> Unit,
     onDismissQuickAction: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val strings = LocalAppStrings.current
+    val hasActiveRoot = uiState.accessState == RootAccessState.GRANTED ||
+        uiState.accessState == RootAccessState.MOCK
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -89,9 +100,16 @@ fun DashboardScreen(
     ) {
         item {
             DashboardHeader(
+                isMockMode = uiState.isMockMode,
                 onRefresh = onRefresh,
                 isRefreshing = uiState.isRefreshing,
             )
+        }
+
+        if (uiState.isMockMode) {
+            item {
+                MockModeBanner(onSwitchBackToReal = onSwitchToRealMode)
+            }
         }
 
         item {
@@ -104,51 +122,77 @@ fun DashboardScreen(
             )
         }
 
-        item {
-            QuickActionsSection(onQuickActionClick = onQuickActionClick)
-        }
-
-        item {
-            DeviceInfoCard(deviceInfo = uiState.deviceInfo)
-        }
-
-        item {
-            SystemIntegrityCard(integrity = uiState.systemIntegrity)
-        }
-
-        item {
-            MockModeBanner()
+        if (!hasActiveRoot) {
+            item {
+                NoRootDegradationCard(
+                    accessState = uiState.accessState,
+                    errorMessage = uiState.rootStatus.errorMessage,
+                    onRetry = onRefresh,
+                    onSwitchToMock = onSwitchToMockMode,
+                )
+            }
+            item {
+                DeviceInfoCard(deviceInfo = uiState.deviceInfo)
+            }
+        } else {
+            item {
+                QuickActionsSection(onQuickActionClick = onQuickActionClick)
+            }
+            item {
+                DeviceInfoCard(deviceInfo = uiState.deviceInfo)
+            }
+            item {
+                SystemIntegrityCard(
+                    integrity = uiState.systemIntegrity,
+                    selinuxMode = uiState.deviceInfo.selinuxMode,
+                )
+            }
         }
     }
 
     val pendingAction = uiState.pendingQuickAction
     if (pendingAction != null) {
         val label = quickActionLabel(pendingAction, strings)
+        val isMock = uiState.isMockMode
         AlertDialog(
             onDismissRequest = onDismissQuickAction,
             icon = {
                 Icon(
                     imageVector = Icons.Rounded.RestartAlt,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
+                    tint = if (isMock) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
                 )
             },
             title = {
                 Text(
-                    text = strings.quickActionDialogTitle,
+                    text = if (isMock) strings.quickActionDialogTitleMock else strings.quickActionDialogTitleReal,
                     style = MaterialTheme.typography.titleLarge,
                 )
             },
             text = {
                 Text(
-                    text = strings.quickActionDialogBody(label),
+                    text = if (isMock) {
+                        strings.quickActionDialogBodyMock(label)
+                    } else {
+                        strings.quickActionDialogBodyReal(label)
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             },
             confirmButton = {
-                Button(onClick = onConfirmQuickAction) {
-                    Text(strings.quickActionDialogConfirm)
+                Button(
+                    onClick = onConfirmQuickAction,
+                    colors = if (isMock) {
+                        ButtonDefaults.buttonColors()
+                    } else {
+                        ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError,
+                        )
+                    },
+                ) {
+                    Text(if (isMock) strings.quickActionDialogConfirmMock else strings.quickActionDialogConfirmReal)
                 }
             },
             dismissButton = {
@@ -162,6 +206,7 @@ fun DashboardScreen(
 
 @Composable
 private fun DashboardHeader(
+    isMockMode: Boolean,
     onRefresh: () -> Unit,
     isRefreshing: Boolean,
 ) {
@@ -207,9 +252,9 @@ private fun DashboardHeader(
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     StatusPill(
-                        text = strings.prototypeBadge,
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.primary,
+                        text = if (isMockMode) strings.mockBadge else strings.versionBadge,
+                        containerColor = if (isMockMode) ext.warningContainer else MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = if (isMockMode) ext.warning else MaterialTheme.colorScheme.primary,
                     )
                 }
                 Text(
@@ -247,6 +292,39 @@ private fun RootStatusHeroCard(
 ) {
     val strings = LocalAppStrings.current
     val ext = RootDeckThemeDefaults.colors
+    val accessState = rootStatus.accessState
+    val isActive = accessState == RootAccessState.GRANTED || accessState == RootAccessState.MOCK
+    val isDenied = accessState == RootAccessState.DENIED
+    val isChecking = accessState == RootAccessState.CHECKING
+
+    val statusTitle = when (accessState) {
+        RootAccessState.GRANTED -> strings.rootActive
+        RootAccessState.MOCK -> strings.rootMockActive
+        RootAccessState.DENIED -> strings.rootDenied
+        RootAccessState.NO_ROOT -> strings.rootNotFound
+        RootAccessState.CHECKING -> strings.rootChecking
+    }
+
+    val ringColors = when {
+        isActive -> listOf(ext.ringStart, ext.ringMid, ext.ringEnd, ext.ringStart)
+        isDenied -> listOf(ext.warning, ext.warning.copy(alpha = 0.7f), ext.warning)
+        isChecking -> listOf(ext.ringStart.copy(alpha = 0.7f), ext.ringMid.copy(alpha = 0.7f), ext.ringStart.copy(alpha = 0.7f))
+        else -> listOf(MaterialTheme.colorScheme.error, MaterialTheme.colorScheme.error.copy(alpha = 0.7f), MaterialTheme.colorScheme.error)
+    }
+
+    val accentTint = when {
+        isActive -> MaterialTheme.colorScheme.primary
+        isDenied -> ext.warning
+        isChecking -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.error
+    }
+
+    val sweepAngle = when {
+        isActive -> 308f
+        isDenied -> 130f
+        isChecking -> 90f
+        else -> 56f
+    }
 
     DeckCard(
         modifier = Modifier.fillMaxWidth(),
@@ -258,7 +336,11 @@ private fun RootStatusHeroCard(
                 .background(
                     Brush.radialGradient(
                         colors = listOf(
-                            ext.heroGlow.copy(alpha = if (ext.isDark) 0.55f else 0.7f),
+                            if (isActive) {
+                                ext.heroGlow.copy(alpha = if (ext.isDark) 0.55f else 0.7f)
+                            } else {
+                                accentTint.copy(alpha = if (ext.isDark) 0.14f else 0.12f)
+                            },
                             Color.Transparent,
                         ),
                         center = Offset(520f, 180f),
@@ -286,7 +368,6 @@ private fun RootStatusHeroCard(
                         val arcSize = Size(arcDiameter, arcDiameter)
                         val center = Offset(size.width / 2f, size.height / 2f)
 
-                        // Subtle tick marks around perimeter for instrument aesthetic
                         for (i in 0 until 36) {
                             val angleRad = Math.toRadians((i * 10.0) - 90.0)
                             val tickLength = if (i % 3 == 0) 6.dp.toPx() else 3.dp.toPx()
@@ -307,7 +388,6 @@ private fun RootStatusHeroCard(
                             )
                         }
 
-                        // Base track circle
                         drawArc(
                             color = ext.ringTrack,
                             startAngle = 0f,
@@ -318,26 +398,23 @@ private fun RootStatusHeroCard(
                             style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
                         )
 
-                        // Soft outer glow layer
-                        val sweep = if (rootStatus.isRooted) 308f else 72f
                         drawArc(
-                            color = ext.ringMid.copy(alpha = 0.22f),
+                            color = accentTint.copy(alpha = 0.2f),
                             startAngle = -90f,
-                            sweepAngle = sweep,
+                            sweepAngle = sweepAngle,
                             useCenter = false,
                             topLeft = topLeft,
                             size = arcSize,
                             style = Stroke(width = strokeWidth + 10.dp.toPx(), cap = StrokeCap.Round),
                         )
 
-                        // Main glowing cyan-to-blue progress arc
                         drawArc(
                             brush = Brush.sweepGradient(
-                                colors = listOf(ext.ringStart, ext.ringMid, ext.ringEnd, ext.ringStart),
+                                colors = ringColors,
                                 center = center,
                             ),
                             startAngle = -90f,
-                            sweepAngle = sweep,
+                            sweepAngle = sweepAngle,
                             useCenter = false,
                             topLeft = topLeft,
                             size = arcSize,
@@ -350,38 +427,32 @@ private fun RootStatusHeroCard(
                             modifier = Modifier
                                 .size(44.dp)
                                 .clip(CircleShape)
-                                .background(
-                                    if (rootStatus.isRooted) {
-                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-                                    } else {
-                                        MaterialTheme.colorScheme.errorContainer
-                                    },
-                                ),
+                                .background(accentTint.copy(alpha = 0.16f)),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.VerifiedUser,
+                                imageVector = if (isActive || isChecking) Icons.Rounded.VerifiedUser else Icons.Rounded.GppBad,
                                 contentDescription = null,
-                                tint = if (rootStatus.isRooted) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.error
-                                },
+                                tint = accentTint,
                                 modifier = Modifier.size(26.dp),
                             )
                         }
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = if (rootStatus.isRooted) strings.rootActive else strings.rootInactive,
+                            text = statusTitle,
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "${rootStatus.backend.displayName} · ${rootStatus.backendVersion.substringBefore(" ")}",
+                            text = if (isActive) {
+                                "${rootStatus.backend.displayName} · ${rootStatus.backendVersion.substringBefore(" ")}"
+                            } else {
+                                "su -c id"
+                            },
                             style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
+                            color = accentTint,
                             fontWeight = FontWeight.SemiBold,
                         )
                     }
@@ -390,38 +461,44 @@ private fun RootStatusHeroCard(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 StatusPill(
-                    text = "${strings.workingModePrefix}: ${rootStatus.workingMode} · su ${rootStatus.suVersion}",
+                    text = if (isActive) {
+                        "${strings.workingModePrefix}: ${rootStatus.workingMode} · su ${rootStatus.suVersion}"
+                    } else {
+                        "Magisk / KernelSU / APatch"
+                    },
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                     contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    dotColor = ext.success,
+                    dotColor = if (isActive) ext.success else accentTint,
                 )
 
-                Spacer(modifier = Modifier.height(18.dp))
-                HorizontalDivider(color = ext.cardBorder.copy(alpha = 0.7f))
-                Spacer(modifier = Modifier.height(14.dp))
+                if (isActive) {
+                    Spacer(modifier = Modifier.height(18.dp))
+                    HorizontalDivider(color = ext.cardBorder.copy(alpha = 0.7f))
+                    Spacer(modifier = Modifier.height(14.dp))
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                ) {
-                    HeroMetricItem(
-                        label = strings.metricActiveModules,
-                        value = "$enabledModulesCount / $totalModulesCount",
-                        valueColor = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.weight(1f),
-                    )
-                    HeroMetricItem(
-                        label = strings.metricGrantedApps,
-                        value = "$grantedAppsCount",
-                        valueColor = MaterialTheme.colorScheme.secondary,
-                        modifier = Modifier.weight(1f),
-                    )
-                    HeroMetricItem(
-                        label = strings.metricZygisk,
-                        value = if (zygiskActive) strings.statusEnabled else strings.statusDisabled,
-                        valueColor = if (zygiskActive) ext.success else MaterialTheme.colorScheme.error,
-                        modifier = Modifier.weight(1f),
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                    ) {
+                        HeroMetricItem(
+                            label = strings.metricActiveModules,
+                            value = "$enabledModulesCount / $totalModulesCount",
+                            valueColor = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        HeroMetricItem(
+                            label = strings.metricGrantedApps,
+                            value = "$grantedAppsCount",
+                            valueColor = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        HeroMetricItem(
+                            label = strings.metricZygisk,
+                            value = if (zygiskActive) strings.statusEnabled else strings.statusDisabled,
+                            valueColor = if (zygiskActive) ext.success else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
             }
         }
@@ -636,8 +713,12 @@ private fun DeviceInfoRow(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SystemIntegrityCard(integrity: SystemIntegrity) {
+private fun SystemIntegrityCard(
+    integrity: SystemIntegrity,
+    selinuxMode: String,
+) {
     val strings = LocalAppStrings.current
     val ext = RootDeckThemeDefaults.colors
 
@@ -650,46 +731,93 @@ private fun SystemIntegrityCard(integrity: SystemIntegrity) {
                 title = strings.systemIntegrityTitle,
                 trailing = {
                     StatusPill(
-                        text = strings.integritySummary(integrity.passedPlayIntegrityCount),
-                        containerColor = ext.successContainer,
-                        contentColor = ext.success,
+                        text = if (integrity.playIntegrityChecked) {
+                            strings.integritySummaryPassed(integrity.passedPlayIntegrityCount)
+                        } else {
+                            strings.integritySummaryLocalOnly
+                        },
+                        containerColor = if (integrity.playIntegrityChecked) {
+                            ext.successContainer
+                        } else {
+                            MaterialTheme.colorScheme.primaryContainer
+                        },
+                        contentColor = if (integrity.playIntegrityChecked) {
+                            ext.success
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        },
                     )
                 },
             )
 
-            IntegrityRow(
-                label = strings.integrityBasic,
-                passed = integrity.basicIntegrity,
-            )
-            IntegrityRow(
-                label = strings.integrityDevice,
-                passed = integrity.deviceIntegrity,
-            )
-            IntegrityRow(
-                label = strings.integrityStrong,
-                passed = integrity.strongIntegrity,
-            )
+            if (integrity.playIntegrityChecked) {
+                IntegrityRow(
+                    label = strings.integrityBasic,
+                    passed = integrity.basicIntegrity,
+                )
+                IntegrityRow(
+                    label = strings.integrityDevice,
+                    passed = integrity.deviceIntegrity,
+                )
+                IntegrityRow(
+                    label = strings.integrityStrong,
+                    passed = integrity.strongIntegrity,
+                )
+                HorizontalDivider(color = ext.cardBorder.copy(alpha = 0.5f))
+            } else {
+                Row(
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Info,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .padding(top = 2.dp)
+                            .size(16.dp),
+                    )
+                    Text(
+                        text = strings.integrityLocalOnlyHint,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
 
-            HorizontalDivider(color = ext.cardBorder.copy(alpha = 0.5f))
-
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                if (integrity.zygiskActive) {
-                    StatusPill(
-                        text = strings.chipZygiskActive,
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.primary,
-                    )
-                }
-                if (integrity.selinuxEnforcing) {
-                    StatusPill(
-                        text = strings.chipSelinuxEnforcing,
-                        containerColor = ext.successContainer,
-                        contentColor = ext.success,
-                    )
-                }
+                StatusPill(
+                    text = if (integrity.zygiskActive) strings.chipZygiskActive else strings.chipZygiskInactive,
+                    containerColor = if (integrity.zygiskActive) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHigh
+                    },
+                    contentColor = if (integrity.zygiskActive) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+                StatusPill(
+                    text = if (integrity.selinuxEnforcing) {
+                        strings.chipSelinuxEnforcing
+                    } else if (selinuxMode.equals("Permissive", ignoreCase = true)) {
+                        strings.chipSelinuxPermissive
+                    } else {
+                        "SELinux $selinuxMode"
+                    },
+                    containerColor = if (integrity.selinuxEnforcing) {
+                        ext.successContainer
+                    } else {
+                        ext.warningContainer
+                    },
+                    contentColor = if (integrity.selinuxEnforcing) ext.success else ext.warning,
+                )
                 if (integrity.denyListActive) {
                     StatusPill(
                         text = strings.chipDenyListActive,

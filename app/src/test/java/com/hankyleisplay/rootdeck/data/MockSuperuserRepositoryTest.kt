@@ -17,13 +17,13 @@ class MockSuperuserRepositoryTest {
         val initialAllow = repo.observeSuperuserApps().value.count { it.policy == SuPolicy.ALLOW }
         val initialDeny = repo.observeSuperuserApps().value.count { it.policy == SuPolicy.DENY }
 
-        assertTrue(repo.setPolicy("com.termux", SuPolicy.DENY))
+        assertTrue(repo.setPolicy("com.termux", SuPolicy.DENY).success)
         val after = repo.observeSuperuserApps().value
         assertEquals(SuPolicy.DENY, after.first { it.packageName == "com.termux" }.policy)
         assertEquals(initialAllow - 1, after.count { it.policy == SuPolicy.ALLOW })
         assertEquals(initialDeny + 1, after.count { it.policy == SuPolicy.DENY })
 
-        assertTrue(repo.setPolicy("com.termux", SuPolicy.ALLOW))
+        assertTrue(repo.setPolicy("com.termux", SuPolicy.ALLOW).success)
         assertEquals(
             SuPolicy.ALLOW,
             repo.observeSuperuserApps().value.first { it.packageName == "com.termux" }.policy,
@@ -31,19 +31,19 @@ class MockSuperuserRepositoryTest {
     }
 
     @Test
-    fun setPolicyReturnsFalseForUnknownPackage() = runTest {
+    fun setPolicyReturnsFailureForUnknownPackage() = runTest {
         val repo = MockSuperuserRepository()
-        assertFalse(repo.setPolicy("com.unknown.app", SuPolicy.ALLOW))
+        assertFalse(repo.setPolicy("com.unknown.app", SuPolicy.ALLOW).success)
     }
 
     @Test
     fun setLoggingUpdatesFlag() = runTest {
         val repo = MockSuperuserRepository()
-        assertTrue(repo.setLogging("com.termux", false))
+        assertTrue(repo.setLogging("com.termux", false).success)
         assertFalse(
             repo.observeSuperuserApps().value.first { it.packageName == "com.termux" }.shellLoggingEnabled,
         )
-        assertFalse(repo.setLogging("com.unknown.app", false))
+        assertFalse(repo.setLogging("com.unknown.app", false).success)
     }
 
     @Test

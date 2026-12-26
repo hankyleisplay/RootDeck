@@ -12,33 +12,45 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.RestoreFromTrash
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.SettingsApplications
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -55,12 +67,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.hankyleisplay.rootdeck.domain.model.ModuleFilter
 import com.hankyleisplay.rootdeck.domain.model.ModuleIconType
+import com.hankyleisplay.rootdeck.domain.model.RootAccessState
 import com.hankyleisplay.rootdeck.domain.model.RootModule
 import com.hankyleisplay.rootdeck.domain.model.formatByteSize
 import com.hankyleisplay.rootdeck.ui.components.DeckCard
 import com.hankyleisplay.rootdeck.ui.components.DeckSearchField
+import com.hankyleisplay.rootdeck.ui.components.NoRootDegradationCard
 import com.hankyleisplay.rootdeck.ui.components.StatusPill
 import com.hankyleisplay.rootdeck.ui.i18n.LocalAppStrings
+import com.hankyleisplay.rootdeck.ui.state.ModuleInstallUiState
 import com.hankyleisplay.rootdeck.ui.state.ModulesUiState
 import com.hankyleisplay.rootdeck.ui.theme.MonospaceTextStyle
 import com.hankyleisplay.rootdeck.ui.theme.RootDeckThemeDefaults
@@ -72,13 +87,44 @@ fun ModulesScreen(
     onSearchChange: (String) -> Unit,
     onFilterSelect: (ModuleFilter) -> Unit,
     onToggleModule: (String, Boolean) -> Unit,
+    onRequestRemoveModule: (String) -> Unit,
+    onDismissRemoveModule: () -> Unit,
+    onConfirmRemoveModule: () -> Unit,
+    onUndoRemoveModule: (String) -> Unit,
     onSelectModuleDetail: (String) -> Unit,
     onDismissDetail: () -> Unit,
-    onOpenInstallZipNotice: () -> Unit,
+    onInstallZipClick: () -> Unit,
     onDismissInstallZipNotice: () -> Unit,
+    onDismissInstallDialog: () -> Unit,
+    onRetryRoot: () -> Unit,
+    onSwitchToMockMode: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val strings = LocalAppStrings.current
+    val hasActiveRoot = uiState.rootAccessState == RootAccessState.GRANTED ||
+        uiState.rootAccessState == RootAccessState.MOCK
+
+    if (!hasActiveRoot) {
+        Column(
+            modifier = modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Text(
+                text = strings.modulesTitle,
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            NoRootDegradationCard(
+                accessState = uiState.rootAccessState,
+                errorMessage = null,
+                onRetry = onRetryRoot,
+                onSwitchToMock = onSwitchToMockMode,
+            )
+        }
+        return
+    }
 
     Column(modifier = modifier.fillMaxSize()) {
         Column(
@@ -105,7 +151,7 @@ fun ModulesScreen(
                     )
                 }
                 FilledTonalButton(
-                    onClick = onOpenInstallZipNotice,
+                    onClick = onInstallZipClick,
                     shape = RoundedCornerShape(14.dp),
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                 ) {
@@ -165,6 +211,8 @@ fun ModulesScreen(
                     ModuleCard(
                         module = module,
                         onToggle = { enabled -> onToggleModule(module.id, enabled) },
+                        onRequestRemove = { onRequestRemoveModule(module.id) },
+                        onUndoRemove = { onUndoRemoveModule(module.id) },
                         onClick = { onSelectModuleDetail(module.id) },
                     )
                 }
@@ -182,9 +230,52 @@ fun ModulesScreen(
             ModuleDetailSheetContent(
                 module = detailModule,
                 onToggle = { enabled -> onToggleModule(detailModule.id, enabled) },
+                onRequestRemove = {
+                    onDismissDetail()
+                    onRequestRemoveModule(detailModule.id)
+                },
+                onUndoRemove = { onUndoRemoveModule(detailModule.id) },
                 onClose = onDismissDetail,
             )
         }
+    }
+
+    val removeTarget = uiState.pendingRemoveModule
+    if (removeTarget != null) {
+        AlertDialog(
+            onDismissRequest = onDismissRemoveModule,
+            icon = {
+                Icon(
+                    imageVector = Icons.Rounded.DeleteOutline,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error,
+                )
+            },
+            title = { Text(strings.removeModuleDialogTitle) },
+            text = {
+                Text(
+                    text = strings.removeModuleDialogBody(removeTarget.name),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = onConfirmRemoveModule,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                ) {
+                    Text(strings.removeModuleDialogConfirm)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismissRemoveModule) {
+                    Text(strings.quickActionDialogCancel)
+                }
+            },
+        )
     }
 
     if (uiState.showInstallZipNotice) {
@@ -197,10 +288,10 @@ fun ModulesScreen(
                     tint = MaterialTheme.colorScheme.primary,
                 )
             },
-            title = { Text(strings.installZipNoticeTitle) },
+            title = { Text(strings.installZipMockTitle) },
             text = {
                 Text(
-                    text = strings.installZipNoticeBody,
+                    text = strings.installZipMockBody,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -211,6 +302,85 @@ fun ModulesScreen(
                 }
             },
         )
+    }
+
+    when (val installState = uiState.installUiState) {
+        ModuleInstallUiState.Idle -> Unit
+        is ModuleInstallUiState.Installing -> {
+            AlertDialog(
+                onDismissRequest = {},
+                title = { Text(strings.installZipInProgressTitle(installState.fileName)) },
+                text = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(28.dp))
+                        Text(
+                            text = installState.fileName,
+                            style = MonospaceTextStyle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                },
+                confirmButton = {},
+            )
+        }
+        is ModuleInstallUiState.Completed -> {
+            val ext = RootDeckThemeDefaults.colors
+            val ok = installState.result.success
+            AlertDialog(
+                onDismissRequest = onDismissInstallDialog,
+                icon = {
+                    Icon(
+                        imageVector = if (ok) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
+                        contentDescription = null,
+                        tint = if (ok) ext.success else MaterialTheme.colorScheme.error,
+                    )
+                },
+                title = {
+                    Text(if (ok) strings.installZipSuccessTitle else strings.installZipFailedTitle)
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (ok) {
+                            Text(
+                                text = strings.installZipHintReboot,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ext.success,
+                            )
+                        } else if (!installState.result.errorMessage.isNullOrBlank()) {
+                            Text(
+                                text = installState.result.errorMessage,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 72.dp, max = 240.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                        ) {
+                            Text(
+                                text = installState.result.output.ifBlank { strings.installZipNoOutput },
+                                style = MonospaceTextStyle,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier
+                                    .padding(12.dp)
+                                    .verticalScroll(rememberScrollState()),
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(onClick = onDismissInstallDialog) {
+                        Text(strings.closeButton)
+                    }
+                },
+            )
+        }
     }
 }
 
@@ -251,6 +421,8 @@ private fun ModuleFilterChip(
 private fun ModuleCard(
     module: RootModule,
     onToggle: (Boolean) -> Unit,
+    onRequestRemove: () -> Unit,
+    onUndoRemove: () -> Unit,
     onClick: () -> Unit,
 ) {
     val strings = LocalAppStrings.current
@@ -260,10 +432,10 @@ private fun ModuleCard(
     DeckCard(
         modifier = Modifier.fillMaxWidth(),
         onClick = onClick,
-        borderColor = if (module.isEnabled) {
-            ext.cardBorder
-        } else {
-            ext.cardBorder.copy(alpha = 0.55f)
+        borderColor = when {
+            module.isMarkedForRemoval -> MaterialTheme.colorScheme.error.copy(alpha = 0.5f)
+            module.isEnabled -> ext.cardBorder
+            else -> ext.cardBorder.copy(alpha = 0.55f)
         },
     ) {
         Column(
@@ -335,6 +507,7 @@ private fun ModuleCard(
                 Switch(
                     checked = module.isEnabled,
                     onCheckedChange = onToggle,
+                    enabled = !module.isMarkedForRemoval,
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
                         checkedTrackColor = MaterialTheme.colorScheme.primary,
@@ -370,7 +543,19 @@ private fun ModuleCard(
                             contentColor = MaterialTheme.colorScheme.primary,
                         )
                     }
-                    if (module.pendingReboot) {
+                    if (module.isMarkedForRemoval) {
+                        StatusPill(
+                            text = strings.pendingRemoveBadge,
+                            containerColor = MaterialTheme.colorScheme.errorContainer,
+                            contentColor = MaterialTheme.colorScheme.error,
+                        )
+                    } else if (module.isPendingUpdate) {
+                        StatusPill(
+                            text = strings.pendingUpdateBadge,
+                            containerColor = ext.warningContainer,
+                            contentColor = ext.warning,
+                        )
+                    } else if (module.pendingReboot) {
                         StatusPill(
                             text = strings.pendingRebootBadge,
                             containerColor = ext.warningContainer,
@@ -378,11 +563,39 @@ private fun ModuleCard(
                         )
                     }
                 }
-                Text(
-                    text = formatByteSize(module.sizeBytes),
-                    style = MonospaceTextStyle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = formatByteSize(module.sizeBytes),
+                        style = MonospaceTextStyle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    IconButton(
+                        onClick = if (module.isMarkedForRemoval) onUndoRemove else onRequestRemove,
+                        modifier = Modifier.size(32.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (module.isMarkedForRemoval) {
+                                Icons.Rounded.RestoreFromTrash
+                            } else {
+                                Icons.Rounded.DeleteOutline
+                            },
+                            contentDescription = if (module.isMarkedForRemoval) {
+                                strings.undoRemoveAction
+                            } else {
+                                strings.removeModuleAction
+                            },
+                            tint = if (module.isMarkedForRemoval) {
+                                ext.warning
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
             }
         }
     }
@@ -392,6 +605,8 @@ private fun ModuleCard(
 private fun ModuleDetailSheetContent(
     module: RootModule,
     onToggle: (Boolean) -> Unit,
+    onRequestRemove: () -> Unit,
+    onUndoRemove: () -> Unit,
     onClose: () -> Unit,
 ) {
     val strings = LocalAppStrings.current
@@ -439,6 +654,7 @@ private fun ModuleDetailSheetContent(
             Switch(
                 checked = module.isEnabled,
                 onCheckedChange = onToggle,
+                enabled = !module.isMarkedForRemoval,
             )
         }
 
@@ -456,14 +672,34 @@ private fun ModuleDetailSheetContent(
         DetailMetaRow(strings.moduleSizeLabel, formatByteSize(module.sizeBytes), monospace = true)
         DetailMetaRow(
             strings.moduleStateLabel,
-            if (module.isEnabled) strings.statusEnabled else strings.statusDisabled,
+            when {
+                module.isMarkedForRemoval -> strings.pendingRemoveBadge
+                module.isEnabled -> strings.statusEnabled
+                else -> strings.statusDisabled
+            },
         )
 
         Spacer(modifier = Modifier.height(4.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
+            OutlinedButton(
+                onClick = if (module.isMarkedForRemoval) onUndoRemove else onRequestRemove,
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = if (module.isMarkedForRemoval) ext.warning else MaterialTheme.colorScheme.error,
+                ),
+            ) {
+                Icon(
+                    imageVector = if (module.isMarkedForRemoval) Icons.Rounded.RestoreFromTrash else Icons.Rounded.DeleteOutline,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(if (module.isMarkedForRemoval) strings.undoRemoveAction else strings.removeModuleAction)
+            }
             TextButton(onClick = onClose) {
                 Text(strings.closeButton)
             }

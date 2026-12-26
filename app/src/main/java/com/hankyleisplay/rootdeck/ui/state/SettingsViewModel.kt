@@ -28,6 +28,12 @@ class SettingsViewModel(
         }
     }
 
+    fun setUseMockMode(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setUseMockMode(enabled)
+        }
+    }
+
     companion object {
         fun factory(settingsRepository: SettingsRepository): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {

@@ -5,6 +5,7 @@ import com.hankyleisplay.rootdeck.data.mock.MockRootSystemRepository
 import com.hankyleisplay.rootdeck.data.mock.MockSuperuserRepository
 import com.hankyleisplay.rootdeck.data.preferences.InMemorySettingsRepository
 import com.hankyleisplay.rootdeck.domain.model.AppLanguage
+import com.hankyleisplay.rootdeck.domain.model.AppSettings
 import com.hankyleisplay.rootdeck.domain.model.ModuleFilter
 import com.hankyleisplay.rootdeck.domain.model.QuickActionType
 import com.hankyleisplay.rootdeck.domain.model.SuPolicy
@@ -50,7 +51,8 @@ class ViewModelsTest {
         val sysRepo = MockRootSystemRepository()
         val moduleRepo = MockModuleRepository()
         val suRepo = MockSuperuserRepository()
-        val vm = DashboardViewModel(sysRepo, moduleRepo, suRepo)
+        val settingsRepo = InMemorySettingsRepository(AppSettings(useMockMode = true))
+        val vm = DashboardViewModel(sysRepo, moduleRepo, suRepo, settingsRepo)
 
         assertEquals(5, vm.uiState.value.enabledModulesCount)
         assertEquals(7, vm.uiState.value.totalModulesCount)
@@ -67,7 +69,8 @@ class ViewModelsTest {
     @Test
     fun dashboardViewModelHandlesQuickActionConfirmationFlow() = runTest {
         val sysRepo = MockRootSystemRepository()
-        val vm = DashboardViewModel(sysRepo, MockModuleRepository(), MockSuperuserRepository())
+        val settingsRepo = InMemorySettingsRepository(AppSettings(useMockMode = true))
+        val vm = DashboardViewModel(sysRepo, MockModuleRepository(), MockSuperuserRepository(), settingsRepo)
 
         val events = mutableListOf<DashboardEvent>()
         val collectJob = launch { vm.events.collect { events.add(it) } }
@@ -90,13 +93,14 @@ class ViewModelsTest {
         val done = events.single() as DashboardEvent.QuickActionDone
         assertEquals(QuickActionType.SOFT_REBOOT, done.result.action)
         assertTrue(done.result.executedInMockMode)
+        assertTrue(done.result.success)
 
         collectJob.cancel()
     }
 
     @Test
-    fun modulesViewModelFiltersSearchesAndOpensDetails() = runTest {
-        val vm = ModulesViewModel(MockModuleRepository())
+    fun modulesViewModelFiltersSearchesMarksRemovalAndOpensDetails() = runTest {
+        val vm = ModulesViewModel(MockModuleRepository(), MockRootSystemRepository())
 
         vm.onFilterSelect(ModuleFilter.DISABLED)
         advanceUntilIdle()
@@ -110,6 +114,19 @@ class ViewModelsTest {
         advanceUntilIdle()
         assertNotNull(vm.uiState.value.selectedModuleDetail)
 
+        vm.onRequestRemoveModule("tricky_store")
+        advanceUntilIdle()
+        assertEquals("tricky_store", vm.uiState.value.pendingRemoveModule?.id)
+
+        vm.onConfirmRemoveModule()
+        advanceUntilIdle()
+        assertNull(vm.uiState.value.pendingRemoveModule)
+        assertTrue(vm.uiState.value.allModules.first { it.id == "tricky_store" }.isMarkedForRemoval)
+
+        vm.onUndoRemoveModule("tricky_store")
+        advanceUntilIdle()
+        assertTrue(!vm.uiState.value.allModules.first { it.id == "tricky_store" }.isMarkedForRemoval)
+
         vm.onToggleModule("tricky_store", enabled = true)
         advanceUntilIdle()
         assertTrue(vm.uiState.value.filteredModules.isEmpty())
@@ -121,7 +138,7 @@ class ViewModelsTest {
 
     @Test
     fun superuserViewModelSwitchesSegmentsTogglesAndUndoesPolicy() = runTest {
-        val vm = SuperuserViewModel(MockSuperuserRepository())
+        val vm = SuperuserViewModel(MockSuperuserRepository(), MockRootSystemRepository())
 
         assertEquals(SuPolicy.ALLOW, vm.uiState.value.selectedPolicyTab)
         assertEquals(6, vm.uiState.value.filteredApps.size)
@@ -142,16 +159,19 @@ class ViewModelsTest {
     }
 
     @Test
-    fun settingsViewModelUpdatesThemeAndLanguage() = runTest {
+    fun settingsViewModelUpdatesThemeLanguageAndMockMode() = runTest {
         val vm = SettingsViewModel(InMemorySettingsRepository())
         assertEquals(ThemeMode.DARK, vm.settings.value.themeMode)
         assertEquals(AppLanguage.ZH_TW, vm.settings.value.language)
+        assertTrue(!vm.settings.value.useMockMode)
 
         vm.setThemeMode(ThemeMode.LIGHT)
         vm.setLanguage(AppLanguage.EN)
+        vm.setUseMockMode(true)
         advanceUntilIdle()
 
         assertEquals(ThemeMode.LIGHT, vm.settings.value.themeMode)
         assertEquals(AppLanguage.EN, vm.settings.value.language)
+        assertTrue(vm.settings.value.useMockMode)
     }
 }

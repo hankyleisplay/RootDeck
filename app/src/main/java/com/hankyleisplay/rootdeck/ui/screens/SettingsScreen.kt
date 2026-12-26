@@ -24,10 +24,11 @@ import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.RocketLaunch
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.SettingsBrightness
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -67,6 +68,7 @@ fun SettingsScreen(
     settings: AppSettings,
     onThemeModeSelect: (ThemeMode) -> Unit,
     onLanguageSelect: (AppLanguage) -> Unit,
+    onUseMockModeSelect: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val strings = LocalAppStrings.current
@@ -90,6 +92,60 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+        }
+
+        // Runtime Mode (Real Root vs Mock Demo)
+        item {
+            DeckCard(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    SettingsSectionHeader(
+                        icon = Icons.Rounded.Terminal,
+                        title = strings.runtimeModeSection,
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        val modes = listOf(
+                            Triple(false, strings.runtimeModeReal, Icons.Rounded.VerifiedUser),
+                            Triple(true, strings.runtimeModeMock, Icons.Rounded.Science),
+                        )
+                        modes.forEachIndexed { index, (isMock, label, icon) ->
+                            val selected = settings.useMockMode == isMock
+                            SegmentedButton(
+                                selected = selected,
+                                onClick = { onUseMockModeSelect(isMock) },
+                                shape = SegmentedButtonDefaults.itemShape(index = index, count = modes.size),
+                                colors = SegmentedButtonDefaults.colors(
+                                    activeContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    activeContentColor = MaterialTheme.colorScheme.primary,
+                                    inactiveContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                    inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    activeBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
+                                    inactiveBorderColor = ext.cardBorder,
+                                ),
+                                icon = {
+                                    SegmentedButtonDefaults.Icon(active = selected) {
+                                        Icon(
+                                            imageVector = icon,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(SegmentedButtonDefaults.IconSize),
+                                        )
+                                    }
+                                },
+                            ) {
+                                Text(text = label, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            }
+                        }
+                    }
+                    Text(
+                        text = strings.runtimeModeHint,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
 
@@ -198,7 +254,7 @@ fun SettingsScreen(
             }
         }
 
-        // Privacy & Principles
+        // Privacy & Security
         item {
             DeckCard(modifier = Modifier.fillMaxWidth()) {
                 Column(
@@ -225,16 +281,16 @@ fun SettingsScreen(
                     )
                     HorizontalDivider(color = ext.cardBorder.copy(alpha = 0.5f))
                     PrincipleItem(
-                        icon = Icons.Rounded.Science,
-                        title = strings.principleMockMode,
-                        description = strings.principleMockModeDesc,
+                        icon = Icons.Rounded.Terminal,
+                        title = strings.principleWhitelistShell,
+                        description = strings.principleWhitelistShellDesc,
                         tint = MaterialTheme.colorScheme.secondary,
                     )
                 }
             }
         }
 
-        // Roadmap
+        // Supported Root Backends
         item {
             DeckCard(modifier = Modifier.fillMaxWidth()) {
                 Column(
@@ -242,16 +298,11 @@ fun SettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     SettingsSectionHeader(
-                        icon = Icons.Rounded.RocketLaunch,
-                        title = strings.roadmapSection,
+                        icon = Icons.Rounded.VerifiedUser,
+                        title = strings.supportedRootSection,
                         tint = MaterialTheme.colorScheme.tertiary,
                     )
-                    Text(
-                        text = strings.roadmapTitle,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    strings.roadmapItems.forEach { itemText ->
+                    strings.supportedRootItems.forEach { itemText ->
                         Row(
                             verticalAlignment = Alignment.Top,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),

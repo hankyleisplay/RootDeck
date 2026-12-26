@@ -6,11 +6,13 @@ import androidx.lifecycle.viewModelScope
 import com.hankyleisplay.rootdeck.domain.model.DeviceInfo
 import com.hankyleisplay.rootdeck.domain.model.QuickActionResult
 import com.hankyleisplay.rootdeck.domain.model.QuickActionType
+import com.hankyleisplay.rootdeck.domain.model.RootAccessState
 import com.hankyleisplay.rootdeck.domain.model.RootStatus
 import com.hankyleisplay.rootdeck.domain.model.SuPolicy
 import com.hankyleisplay.rootdeck.domain.model.SystemIntegrity
 import com.hankyleisplay.rootdeck.domain.repository.ModuleRepository
 import com.hankyleisplay.rootdeck.domain.repository.RootSystemRepository
+import com.hankyleisplay.rootdeck.domain.repository.SettingsRepository
 import com.hankyleisplay.rootdeck.domain.repository.SuperuserRepository
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,7 +33,10 @@ data class DashboardUiState(
     val grantedAppsCount: Int,
     val pendingQuickAction: QuickActionType? = null,
     val isRefreshing: Boolean = false,
-)
+    val isMockMode: Boolean = false,
+) {
+    val accessState: RootAccessState get() = rootStatus.accessState
+}
 
 sealed interface DashboardEvent {
     data object Refreshed : DashboardEvent
@@ -40,8 +45,9 @@ sealed interface DashboardEvent {
 
 class DashboardViewModel(
     private val rootSystemRepository: RootSystemRepository,
-    moduleRepository: ModuleRepository,
-    superuserRepository: SuperuserRepository,
+    private val moduleRepository: ModuleRepository,
+    private val superuserRepository: SuperuserRepository,
+    private val settingsRepository: SettingsRepository,
 ) : ViewModel() {
 
     private val pendingQuickAction = MutableStateFlow<QuickActionType?>(null)
@@ -74,7 +80,8 @@ class DashboardViewModel(
         countsFlow,
         pendingQuickAction,
         isRefreshing,
-    ) { (status, device, integrity), (enabledModules, totalModules, grantedApps), pendingAction, refreshing ->
+        settingsRepository.observeSettings(),
+    ) { (status, device, integrity), (enabledModules, totalModules, grantedApps), pendingAction, refreshing, settings ->
         DashboardUiState(
             rootStatus = status,
             deviceInfo = device,
@@ -84,6 +91,7 @@ class DashboardViewModel(
             grantedAppsCount = grantedApps,
             pendingQuickAction = pendingAction,
             isRefreshing = refreshing,
+            isMockMode = settings.useMockMode,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -95,18 +103,37 @@ class DashboardViewModel(
             enabledModulesCount = moduleRepository.observeModules().value.count { it.isEnabled },
             totalModulesCount = moduleRepository.observeModules().value.size,
             grantedAppsCount = superuserRepository.observeSuperuserApps().value.count { it.policy == SuPolicy.ALLOW },
+            isMockMode = settingsRepository.observeSettings().value.useMockMode,
         ),
     )
 
-    fun refresh() {
+    fun refresh(emitEvent: Boolean = true) {
         viewModelScope.launch {
             isRefreshing.value = true
             try {
-                rootSystemRepository.refreshStatus()
-                _events.tryEmit(DashboardEvent.Refreshed)
+                val status = rootSystemRepository.refreshStatus()
+                if (status.accessState == RootAccessState.GRANTED || status.accessState == RootAccessState.MOCK) {
+                    moduleRepository.refreshModules()
+                    superuserRepository.refreshPolicies()
+                }
+                if (emitEvent) {
+                    _events.tryEmit(DashboardEvent.Refreshed)
+                }
             } finally {
                 isRefreshing.value = false
             }
+        }
+    }
+
+    fun switchToMockMode() {
+        viewModelScope.launch {
+            settingsRepository.setUseMockMode(true)
+        }
+    }
+
+    fun switchToRealMode() {
+        viewModelScope.launch {
+            settingsRepository.setUseMockMode(false)
         }
     }
 
@@ -132,6 +159,7 @@ class DashboardViewModel(
             rootSystemRepository: RootSystemRepository,
             moduleRepository: ModuleRepository,
             superuserRepository: SuperuserRepository,
+            settingsRepository: SettingsRepository,
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -139,6 +167,7 @@ class DashboardViewModel(
                     rootSystemRepository = rootSystemRepository,
                     moduleRepository = moduleRepository,
                     superuserRepository = superuserRepository,
+                    settingsRepository = settingsRepository,
                 ) as T
             }
         }

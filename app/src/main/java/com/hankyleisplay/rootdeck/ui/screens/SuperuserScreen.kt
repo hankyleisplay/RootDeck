@@ -1,5 +1,6 @@
 package com.hankyleisplay.rootdeck.ui.screens
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,19 +40,29 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.drawable.toBitmap
 import com.hankyleisplay.rootdeck.domain.model.AppIconType
+import com.hankyleisplay.rootdeck.domain.model.RootAccessState
 import com.hankyleisplay.rootdeck.domain.model.SuPolicy
 import com.hankyleisplay.rootdeck.domain.model.SuperuserApp
+import com.hankyleisplay.rootdeck.domain.model.SuperuserNotice
 import com.hankyleisplay.rootdeck.ui.components.DeckCard
 import com.hankyleisplay.rootdeck.ui.components.DeckSearchField
+import com.hankyleisplay.rootdeck.ui.components.NoRootDegradationCard
+import com.hankyleisplay.rootdeck.ui.components.NoticeBanner
 import com.hankyleisplay.rootdeck.ui.components.StatusPill
 import com.hankyleisplay.rootdeck.ui.i18n.LocalAppStrings
 import com.hankyleisplay.rootdeck.ui.state.SuperuserUiState
@@ -65,10 +76,45 @@ fun SuperuserScreen(
     onPolicyTabSelect: (SuPolicy) -> Unit,
     onSearchChange: (String) -> Unit,
     onTogglePolicy: (String, Boolean) -> Unit,
+    onRetryRoot: () -> Unit,
+    onSwitchToMockMode: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val strings = LocalAppStrings.current
     val ext = RootDeckThemeDefaults.colors
+    val hasActiveRoot = uiState.rootAccessState == RootAccessState.GRANTED ||
+        uiState.rootAccessState == RootAccessState.MOCK
+
+    if (!hasActiveRoot) {
+        Column(
+            modifier = modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Text(
+                text = strings.superuserTitle,
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            NoRootDegradationCard(
+                accessState = uiState.rootAccessState,
+                errorMessage = null,
+                onRetry = onRetryRoot,
+                onSwitchToMock = onSwitchToMockMode,
+            )
+        }
+        return
+    }
+
+    val noticeText = when (uiState.capabilities.notice) {
+        SuperuserNotice.NONE -> null
+        SuperuserNotice.KSU_READ_ONLY -> strings.suKsuReadOnlyNotice
+        SuperuserNotice.KSU_UNSUPPORTED -> uiState.capabilities.detailMessage ?: strings.suKsuUnsupportedNotice
+        SuperuserNotice.APATCH_READ_ONLY -> strings.suApatchReadOnlyNotice
+        SuperuserNotice.MAGISK_DB_ERROR -> uiState.capabilities.detailMessage ?: strings.suMagiskDbErrorNotice
+    }
+    val noticeIsError = uiState.capabilities.notice == SuperuserNotice.MAGISK_DB_ERROR
 
     Column(modifier = modifier.fillMaxSize()) {
         Column(
@@ -100,6 +146,10 @@ fun SuperuserScreen(
                     contentColor = MaterialTheme.colorScheme.primary,
                     leadingIcon = Icons.Rounded.AdminPanelSettings,
                 )
+            }
+
+            if (!noticeText.isNullOrBlank()) {
+                NoticeBanner(text = noticeText, isError = noticeIsError)
             }
 
             SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
@@ -180,10 +230,11 @@ fun SuperuserScreen(
             ) {
                 items(
                     items = uiState.filteredApps,
-                    key = { it.packageName },
+                    key = { "${it.uid}:${it.packageName}" },
                 ) { app ->
                     SuperuserAppCard(
                         app = app,
+                        canModify = uiState.capabilities.canModify,
                         onToggleAllow = { allow -> onTogglePolicy(app.packageName, allow) },
                     )
                 }
@@ -193,14 +244,33 @@ fun SuperuserScreen(
 }
 
 @Composable
+private fun rememberInstalledAppIcon(packageName: String): ImageBitmap? {
+    val context = LocalContext.current
+    return remember(packageName) {
+        runCatching {
+            val drawable = context.packageManager.getApplicationIcon(packageName)
+            drawable.toBitmap(width = 96, height = 96).asImageBitmap()
+        }.getOrNull()
+    }
+}
+
+@Composable
 private fun SuperuserAppCard(
     app: SuperuserApp,
+    canModify: Boolean,
     onToggleAllow: (Boolean) -> Unit,
 ) {
     val strings = LocalAppStrings.current
     val ext = RootDeckThemeDefaults.colors
     val allowed = app.policy == SuPolicy.ALLOW
     val badgeStyle = appIconStyle(app.iconType)
+    val realIcon = rememberInstalledAppIcon(app.packageName)
+
+    val detailLine = if (app.requestCount > 0) {
+        "UID ${app.uid} · ${strings.suRequestCount(app.requestCount)} · ${strings.suLastUsedPrefix} ${app.lastActionTimeLabel}"
+    } else {
+        "UID ${app.uid} · ${strings.suLastUsedPrefix} ${app.lastActionTimeLabel}"
+    }
 
     DeckCard(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -209,19 +279,30 @@ private fun SuperuserAppCard(
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                modifier = Modifier
-                    .size(46.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(badgeStyle.tint.copy(alpha = 0.16f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = badgeStyle.icon,
-                    contentDescription = null,
-                    tint = badgeStyle.tint,
-                    modifier = Modifier.size(24.dp),
+            if (realIcon != null) {
+                Image(
+                    bitmap = realIcon,
+                    contentDescription = app.appName,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(RoundedCornerShape(14.dp)),
                 )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(badgeStyle.tint.copy(alpha = 0.16f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = badgeStyle.icon,
+                        contentDescription = null,
+                        tint = badgeStyle.tint,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.width(12.dp))
@@ -256,7 +337,7 @@ private fun SuperuserAppCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = "UID ${app.uid} · ${strings.suRequestCount(app.requestCount)} · ${strings.suLastUsedPrefix} ${app.lastActionTimeLabel}",
+                    text = detailLine,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
                     maxLines = 1,
@@ -269,6 +350,7 @@ private fun SuperuserAppCard(
             Switch(
                 checked = allowed,
                 onCheckedChange = onToggleAllow,
+                enabled = canModify,
                 colors = SwitchDefaults.colors(
                     checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
                     checkedTrackColor = ext.success,

@@ -3,6 +3,7 @@ package com.hankyleisplay.rootdeck.data.mock
 import com.hankyleisplay.rootdeck.domain.model.AppIconType
 import com.hankyleisplay.rootdeck.domain.model.DeviceInfo
 import com.hankyleisplay.rootdeck.domain.model.ModuleIconType
+import com.hankyleisplay.rootdeck.domain.model.RootAccessState
 import com.hankyleisplay.rootdeck.domain.model.RootBackend
 import com.hankyleisplay.rootdeck.domain.model.RootModule
 import com.hankyleisplay.rootdeck.domain.model.RootStatus
@@ -18,8 +19,9 @@ object MockRootDataSource {
         backend = RootBackend.KERNEL_SU,
         backendVersion = "v1.0.5 (12086)",
         suVersion = "1.0.5-KSU",
-        workingMode = "GKI LKM",
+        workingMode = "GKI LKM (Mock)",
         lastCheckedEpochMs = DEFAULT_CHECKED_EPOCH_MS,
+        accessState = RootAccessState.MOCK,
     )
 
     fun initialDeviceInfo(): DeviceInfo = DeviceInfo(
@@ -40,6 +42,7 @@ object MockRootDataSource {
         zygiskActive = true,
         selinuxEnforcing = true,
         denyListActive = true,
+        playIntegrityChecked = true,
     )
 
     fun initialModules(): List<RootModule> = listOf(

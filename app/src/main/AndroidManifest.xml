@@ -1,7 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- v0.1.0 UI 原型：零權限、本機優先、無網路連線、無廣告無追蹤 -->
+    <!-- 本機優先、無網路連線、無廣告無追蹤；僅宣告 QUERY_ALL_PACKAGES 以於 Android 11+ 解析已授權應用程式名稱與圖示 -->
+    <uses-permission
+        android:name="android.permission.QUERY_ALL_PACKAGES"
+        tools:ignore="QueryAllPackagesPermission" />
+
     <application
         android:name=".RootDeckApplication"
         android:allowBackup="false"

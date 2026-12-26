@@ -9,6 +9,7 @@ import com.hankyleisplay.rootdeck.domain.model.AppSettings
 import com.hankyleisplay.rootdeck.domain.model.ThemeMode
 import com.hankyleisplay.rootdeck.ui.RootDeckApp
 import com.hankyleisplay.rootdeck.ui.RootDeckTab
+import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -26,9 +27,13 @@ class RootDeckScreenshotTest {
 
     @Test
     fun dashboard_dark() {
-        val container = MockAppContainer(AppSettings(ThemeMode.DARK, AppLanguage.ZH_TW))
+        val container = MockAppContainer(AppSettings(ThemeMode.DARK, AppLanguage.ZH_TW, useMockMode = true))
         composeTestRule.setContent {
-            RootDeckApp(container = container, initialTab = RootDeckTab.HOME)
+            RootDeckApp(
+                container = container,
+                initialTab = RootDeckTab.HOME,
+                autoRefreshOnStart = false,
+            )
         }
         composeTestRule.waitForIdle()
         composeTestRule.onRoot().captureRoboImage(filePath = "../docs/screenshots/dashboard-dark.png")
@@ -36,19 +41,44 @@ class RootDeckScreenshotTest {
 
     @Test
     fun dashboard_light() {
-        val container = MockAppContainer(AppSettings(ThemeMode.LIGHT, AppLanguage.ZH_TW))
+        val container = MockAppContainer(AppSettings(ThemeMode.LIGHT, AppLanguage.ZH_TW, useMockMode = true))
         composeTestRule.setContent {
-            RootDeckApp(container = container, initialTab = RootDeckTab.HOME)
+            RootDeckApp(
+                container = container,
+                initialTab = RootDeckTab.HOME,
+                autoRefreshOnStart = false,
+            )
         }
         composeTestRule.waitForIdle()
         composeTestRule.onRoot().captureRoboImage(filePath = "../docs/screenshots/dashboard-light.png")
     }
 
     @Test
-    fun modules_dark() {
-        val container = MockAppContainer(AppSettings(ThemeMode.DARK, AppLanguage.ZH_TW))
+    fun dashboard_noroot() {
+        val container = NoRootPreviewContainer(AppSettings(ThemeMode.DARK, AppLanguage.ZH_TW, useMockMode = false))
+        runBlocking {
+            container.rootSystemRepository.refreshStatus()
+        }
         composeTestRule.setContent {
-            RootDeckApp(container = container, initialTab = RootDeckTab.MODULES)
+            RootDeckApp(
+                container = container,
+                initialTab = RootDeckTab.HOME,
+                autoRefreshOnStart = false,
+            )
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onRoot().captureRoboImage(filePath = "../docs/screenshots/dashboard-noroot.png")
+    }
+
+    @Test
+    fun modules_dark() {
+        val container = MockAppContainer(AppSettings(ThemeMode.DARK, AppLanguage.ZH_TW, useMockMode = true))
+        composeTestRule.setContent {
+            RootDeckApp(
+                container = container,
+                initialTab = RootDeckTab.MODULES,
+                autoRefreshOnStart = false,
+            )
         }
         composeTestRule.waitForIdle()
         composeTestRule.onRoot().captureRoboImage(filePath = "../docs/screenshots/modules-dark.png")
@@ -56,9 +86,13 @@ class RootDeckScreenshotTest {
 
     @Test
     fun superuser_dark() {
-        val container = MockAppContainer(AppSettings(ThemeMode.DARK, AppLanguage.ZH_TW))
+        val container = MockAppContainer(AppSettings(ThemeMode.DARK, AppLanguage.ZH_TW, useMockMode = true))
         composeTestRule.setContent {
-            RootDeckApp(container = container, initialTab = RootDeckTab.SUPERUSER)
+            RootDeckApp(
+                container = container,
+                initialTab = RootDeckTab.SUPERUSER,
+                autoRefreshOnStart = false,
+            )
         }
         composeTestRule.waitForIdle()
         composeTestRule.onRoot().captureRoboImage(filePath = "../docs/screenshots/superuser-dark.png")
@@ -66,9 +100,13 @@ class RootDeckScreenshotTest {
 
     @Test
     fun settings_dark() {
-        val container = MockAppContainer(AppSettings(ThemeMode.DARK, AppLanguage.ZH_TW))
+        val container = MockAppContainer(AppSettings(ThemeMode.DARK, AppLanguage.ZH_TW, useMockMode = false))
         composeTestRule.setContent {
-            RootDeckApp(container = container, initialTab = RootDeckTab.SETTINGS)
+            RootDeckApp(
+                container = container,
+                initialTab = RootDeckTab.SETTINGS,
+                autoRefreshOnStart = false,
+            )
         }
         composeTestRule.waitForIdle()
         composeTestRule.onRoot().captureRoboImage(filePath = "../docs/screenshots/settings-dark.png")
