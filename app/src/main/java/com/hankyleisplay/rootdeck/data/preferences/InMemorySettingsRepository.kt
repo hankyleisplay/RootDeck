@@ -37,4 +37,12 @@ class InMemorySettingsRepository(
             )
         }
     }
+
+    override suspend fun setAutoCheckUpdates(enabled: Boolean) {
+        settings.update { it.copy(autoCheckUpdates = enabled) }
+    }
+
+    override suspend fun setLastUpdateCheckEpochMs(epochMs: Long) {
+        settings.update { it.copy(lastUpdateCheckEpochMs = epochMs) }
+    }
 }

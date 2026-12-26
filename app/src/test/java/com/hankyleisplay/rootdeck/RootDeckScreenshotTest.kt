@@ -6,9 +6,21 @@ import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.hankyleisplay.rootdeck.domain.model.AppLanguage
 import com.hankyleisplay.rootdeck.domain.model.AppSettings
+import com.hankyleisplay.rootdeck.domain.model.DeviceInfo
+import com.hankyleisplay.rootdeck.domain.model.RootAccessState
+import com.hankyleisplay.rootdeck.domain.model.RootBackend
+import com.hankyleisplay.rootdeck.domain.model.RootStatus
+import com.hankyleisplay.rootdeck.domain.model.SystemIntegrity
 import com.hankyleisplay.rootdeck.domain.model.ThemeMode
 import com.hankyleisplay.rootdeck.ui.RootDeckApp
 import com.hankyleisplay.rootdeck.ui.RootDeckTab
+import com.hankyleisplay.rootdeck.ui.i18n.LocalAppStrings
+import com.hankyleisplay.rootdeck.ui.i18n.ZhTwStrings
+import com.hankyleisplay.rootdeck.ui.screens.DashboardScreen
+import com.hankyleisplay.rootdeck.ui.state.DashboardUiState
+import com.hankyleisplay.rootdeck.ui.theme.LocalReducedMotion
+import com.hankyleisplay.rootdeck.ui.theme.RootDeckTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
@@ -33,6 +45,7 @@ class RootDeckScreenshotTest {
                 container = container,
                 initialTab = RootDeckTab.HOME,
                 autoRefreshOnStart = false,
+                reducedMotionOverride = true,
             )
         }
         composeTestRule.waitForIdle()
@@ -47,6 +60,7 @@ class RootDeckScreenshotTest {
                 container = container,
                 initialTab = RootDeckTab.HOME,
                 autoRefreshOnStart = false,
+                reducedMotionOverride = true,
             )
         }
         composeTestRule.waitForIdle()
@@ -64,6 +78,7 @@ class RootDeckScreenshotTest {
                 container = container,
                 initialTab = RootDeckTab.HOME,
                 autoRefreshOnStart = false,
+                reducedMotionOverride = true,
             )
         }
         composeTestRule.waitForIdle()
@@ -78,6 +93,7 @@ class RootDeckScreenshotTest {
                 container = container,
                 initialTab = RootDeckTab.MODULES,
                 autoRefreshOnStart = false,
+                reducedMotionOverride = true,
             )
         }
         composeTestRule.waitForIdle()
@@ -92,6 +108,7 @@ class RootDeckScreenshotTest {
                 container = container,
                 initialTab = RootDeckTab.SUPERUSER,
                 autoRefreshOnStart = false,
+                reducedMotionOverride = true,
             )
         }
         composeTestRule.waitForIdle()
@@ -106,9 +123,52 @@ class RootDeckScreenshotTest {
                 container = container,
                 initialTab = RootDeckTab.SETTINGS,
                 autoRefreshOnStart = false,
+                reducedMotionOverride = true,
             )
         }
         composeTestRule.waitForIdle()
         composeTestRule.onRoot().captureRoboImage(filePath = "../docs/screenshots/settings-dark.png")
+    }
+
+    @Test
+    @Config(qualifiers = "w840dp-h600dp-xhdpi", sdk = [35])
+    fun dashboard_wide_long_magisk_version() {
+        val state = DashboardUiState(
+            rootStatus = RootStatus(
+                isRooted = true,
+                backend = RootBackend.MAGISK,
+                backendVersion = "31.1:MAGISK:R (31100)",
+                suVersion = "31.1:MAGISK:R",
+                workingMode = "magiskd",
+                lastCheckedEpochMs = 0L,
+                accessState = RootAccessState.GRANTED,
+            ),
+            deviceInfo = DeviceInfo("WSA-Next", "wsa", "15", 35, "6.1.0", "2026-12-05", "x86_64", "Enforcing"),
+            systemIntegrity = SystemIntegrity(false, false, false, zygiskActive = true, selinuxEnforcing = true, denyListActive = false, playIntegrityChecked = false),
+            enabledModulesCount = 2,
+            totalModulesCount = 2,
+            grantedAppsCount = 3,
+            isMockMode = false,
+        )
+        composeTestRule.setContent {
+            RootDeckTheme(themeMode = ThemeMode.DARK) {
+                CompositionLocalProvider(
+                    LocalAppStrings provides ZhTwStrings,
+                    LocalReducedMotion provides true,
+                ) {
+                    DashboardScreen(
+                        uiState = state,
+                        onRefresh = {},
+                        onSwitchToMockMode = {},
+                        onSwitchToRealMode = {},
+                        onQuickActionClick = {},
+                        onConfirmQuickAction = {},
+                        onDismissQuickAction = {},
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onRoot().captureRoboImage(filePath = "build/test-screenshots/dashboard-wide-magisk.png")
     }
 }

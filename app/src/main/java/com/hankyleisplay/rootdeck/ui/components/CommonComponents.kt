@@ -21,11 +21,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.GppBad
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Science
@@ -37,6 +39,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -53,6 +56,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.hankyleisplay.rootdeck.domain.model.RootAccessState
@@ -99,6 +103,8 @@ fun StatusPill(
     modifier: Modifier = Modifier,
     dotColor: Color? = null,
     leadingIcon: ImageVector? = null,
+    maxLines: Int = 1,
+    textAlign: TextAlign = TextAlign.Start,
 ) {
     Surface(
         modifier = modifier,
@@ -131,7 +137,8 @@ fun StatusPill(
                 style = MaterialTheme.typography.labelMedium,
                 color = contentColor,
                 fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
+                maxLines = maxLines,
+                textAlign = textAlign,
                 overflow = TextOverflow.Ellipsis,
             )
         }
@@ -235,6 +242,7 @@ fun NoticeBanner(
 fun ExpandableDiagnosticsSection(
     diagnostics: String,
     modifier: Modifier = Modifier,
+    onCopyDiagnostics: ((String) -> Unit)? = null,
 ) {
     val strings = LocalAppStrings.current
     var expanded by rememberSaveable(diagnostics) { mutableStateOf(false) }
@@ -265,12 +273,38 @@ fun ExpandableDiagnosticsSection(
                 color = MaterialTheme.colorScheme.surfaceContainerLowest,
                 border = BorderStroke(1.dp, RootDeckThemeDefaults.colors.cardBorder),
             ) {
-                Text(
-                    text = diagnostics,
-                    style = MonospaceTextStyle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                Column(
                     modifier = Modifier.padding(12.dp),
-                )
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = diagnostics,
+                        style = MonospaceTextStyle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (onCopyDiagnostics != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                        ) {
+                            TextButton(
+                                onClick = { onCopyDiagnostics(diagnostics) },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ContentCopy,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = strings.copyDiagnosticsButton,
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -285,7 +319,10 @@ fun NoRootDegradationCard(
     onSwitchToMock: () -> Unit,
     modifier: Modifier = Modifier,
     detectedManagerHint: RootBackend = RootBackend.NONE,
+    detectedManagerPackage: String? = null,
+    detectedManagerName: String? = null,
     onRequestRoot: () -> Unit = onRetry,
+    onOpenManager: (() -> Unit)? = null,
 ) {
     val strings = LocalAppStrings.current
     val ext = RootDeckThemeDefaults.colors
@@ -297,11 +334,12 @@ fun NoRootDegradationCard(
     val isManagerGrant = accessState == RootAccessState.MANAGER_GRANT_REQUIRED
     val isChecking = accessState == RootAccessState.CHECKING
     val isBusy = isRequesting || isChecking
+    val canOpenManager = !detectedManagerPackage.isNullOrBlank() && onOpenManager != null
 
-    val managerName = if (detectedManagerHint != RootBackend.NONE) {
-        detectedManagerHint.displayName
-    } else {
-        "KernelSU / APatch"
+    val managerName = when {
+        !detectedManagerName.isNullOrBlank() -> detectedManagerName
+        detectedManagerHint != RootBackend.NONE -> detectedManagerHint.displayName
+        else -> "KernelSU / APatch"
     }
 
     val accent = when {
@@ -340,6 +378,7 @@ fun NoRootDegradationCard(
         else -> strings.noRootDescription
     }
     val primaryButtonLabel = when {
+        isManagerGrant && canOpenManager -> strings.openManagerToGrantButton(managerName)
         isNeedsRequest -> strings.requestRootButton
         isRequesting -> strings.requestingTitle
         isTimedOut || isDenied -> strings.retryRequestRootButton
@@ -347,10 +386,12 @@ fun NoRootDegradationCard(
         else -> strings.retryDetectButton
     }
     val primaryAction: () -> Unit = when {
+        isManagerGrant && canOpenManager -> onOpenManager!!
         isNeedsRequest || isTimedOut || isDenied -> onRequestRoot
         else -> onRetry
     }
     val primaryIcon = when {
+        isManagerGrant && canOpenManager -> Icons.Rounded.OpenInNew
         isNeedsRequest || isTimedOut || isDenied -> Icons.Rounded.Key
         else -> Icons.Rounded.Refresh
     }
@@ -453,7 +494,36 @@ fun NoRootDegradationCard(
                         )
                     }
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text(primaryButtonLabel)
+                    Text(primaryButtonLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                if (isManagerGrant && canOpenManager) {
+                    OutlinedButton(
+                        onClick = onRetry,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(strings.managerGrantRetryButton)
+                    }
+                } else if (isDenied && canOpenManager) {
+                    OutlinedButton(
+                        onClick = onOpenManager!!,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.OpenInNew,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(strings.openManagerToGrantButton(managerName), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
                 FilledTonalButton(
                     onClick = onSwitchToMock,

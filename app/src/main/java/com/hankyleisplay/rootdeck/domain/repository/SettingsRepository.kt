@@ -11,4 +11,6 @@ interface SettingsRepository {
     suspend fun setLanguage(language: AppLanguage)
     suspend fun setUseMockMode(enabled: Boolean)
     suspend fun setRootGrantHistory(everGranted: Boolean, previouslyDenied: Boolean)
+    suspend fun setAutoCheckUpdates(enabled: Boolean)
+    suspend fun setLastUpdateCheckEpochMs(epochMs: Long)
 }

@@ -55,7 +55,10 @@ class RealRootSystemRepository(
         val now = clockEpochMs()
         deviceInfo.value = deviceInfoProvider.readDeviceInfo(selinuxMode = "Unknown")
         val managers = appMetadataResolver.detectInstalledRootManagers()
-        val managerHint = pickPrimaryManagerHint(managers)
+        val nonMagiskManager = managers.firstOrNull {
+            it.backend == RootBackend.KERNEL_SU || it.backend == RootBackend.APATCH
+        }
+        val primaryManager = nonMagiskManager ?: managers.firstOrNull()
 
         if (previouslyDenied) {
             val status = RootStatus(
@@ -66,7 +69,9 @@ class RealRootSystemRepository(
                 workingMode = "—",
                 lastCheckedEpochMs = now,
                 accessState = RootAccessState.DENIED,
-                detectedManagerHint = managerHint,
+                detectedManagerHint = primaryManager?.backend ?: RootBackend.NONE,
+                detectedManagerPackage = primaryManager?.packageName,
+                detectedManagerName = primaryManager?.displayName,
             )
             rootStatus.value = status
             return status
@@ -77,14 +82,11 @@ class RealRootSystemRepository(
         }
 
         // First launch: do NOT blindly fire `su -c id` without user intent.
-        // If no `su` binary is visible and KernelSU / APatch Manager is installed (without Magisk),
-        // guide the user directly to the manager because those backends typically hide `su` from
-        // unauthorized apps instead of showing a popup dialog.
+        // If no `su` binary is visible and KernelSU / APatch Manager is installed, guide directly
+        // to that manager because those backends hide `su` from unauthorized apps even when a
+        // leftover Magisk manager APK may also be installed in multi-root images like WSA-Next.
         val suVisible = rootShell.hasVisibleSuBinary()
-        val initialState = if (!suVisible &&
-            RootBackend.MAGISK !in managers &&
-            (RootBackend.KERNEL_SU in managers || RootBackend.APATCH in managers)
-        ) {
+        val initialState = if (!suVisible && nonMagiskManager != null) {
             RootAccessState.MANAGER_GRANT_REQUIRED
         } else {
             RootAccessState.NEEDS_REQUEST
@@ -98,7 +100,9 @@ class RealRootSystemRepository(
             workingMode = "—",
             lastCheckedEpochMs = now,
             accessState = initialState,
-            detectedManagerHint = managerHint,
+            detectedManagerHint = primaryManager?.backend ?: RootBackend.NONE,
+            detectedManagerPackage = primaryManager?.packageName,
+            detectedManagerName = primaryManager?.displayName,
         )
         rootStatus.value = status
         return status
@@ -107,13 +111,15 @@ class RealRootSystemRepository(
     override suspend fun requestRootAccess(): RootStatus {
         val now = clockEpochMs()
         val managers = appMetadataResolver.detectInstalledRootManagers()
-        val managerHint = pickPrimaryManagerHint(managers)
+        val primaryManager = pickPrimaryManager(managers)
 
         rootStatus.value = rootStatus.value.copy(
             accessState = RootAccessState.REQUESTING,
             lastCheckedEpochMs = now,
             errorMessage = null,
-            detectedManagerHint = managerHint,
+            detectedManagerHint = primaryManager?.backend ?: RootBackend.NONE,
+            detectedManagerPackage = primaryManager?.packageName,
+            detectedManagerName = primaryManager?.displayName,
         )
 
         val probe = rootShell.requestRootAccess(timeoutMs = RootShell.REQUEST_ROOT_TIMEOUT_MS)
@@ -131,15 +137,16 @@ class RealRootSystemRepository(
 
     private suspend fun finalizeProbe(
         probe: SuProbeResult,
-        managers: Set<RootBackend>,
+        managers: List<InstalledRootManager>,
         now: Long,
     ): RootStatus {
-        val managerHint = pickPrimaryManagerHint(managers)
+        val nonMagiskManager = managers.firstOrNull {
+            it.backend == RootBackend.KERNEL_SU || it.backend == RootBackend.APATCH
+        }
+        val primaryManager = nonMagiskManager ?: managers.firstOrNull()
         if (probe.accessState != RootAccessState.GRANTED) {
             val resolvedState = when {
-                probe.accessState == RootAccessState.NO_ROOT &&
-                    RootBackend.MAGISK !in managers &&
-                    (RootBackend.KERNEL_SU in managers || RootBackend.APATCH in managers) ->
+                probe.accessState == RootAccessState.NO_ROOT && nonMagiskManager != null ->
                     RootAccessState.MANAGER_GRANT_REQUIRED
                 else -> probe.accessState
             }
@@ -158,7 +165,9 @@ class RealRootSystemRepository(
                     RootAccessState.MANAGER_GRANT_REQUIRED -> null
                     else -> probe.result.errorMessage
                 },
-                detectedManagerHint = managerHint,
+                detectedManagerHint = primaryManager?.backend ?: RootBackend.NONE,
+                detectedManagerPackage = primaryManager?.packageName,
+                detectedManagerName = primaryManager?.displayName,
                 diagnostics = probe.result.stderr.takeIf { it.isNotBlank() } ?: probe.result.errorMessage,
             )
             rootStatus.value = status
@@ -200,7 +209,9 @@ class RealRootSystemRepository(
             lastCheckedEpochMs = now,
             accessState = RootAccessState.GRANTED,
             errorMessage = null,
-            detectedManagerHint = managerHint,
+            detectedManagerHint = primaryManager?.backend ?: RootBackend.NONE,
+            detectedManagerPackage = primaryManager?.packageName,
+            detectedManagerName = primaryManager?.displayName,
             diagnostics = detection.diagnostics,
         )
         rootStatus.value = status
@@ -267,10 +278,9 @@ class RealRootSystemRepository(
         )
     }
 
-    private fun pickPrimaryManagerHint(managers: Set<RootBackend>): RootBackend = when {
-        RootBackend.KERNEL_SU in managers -> RootBackend.KERNEL_SU
-        RootBackend.APATCH in managers -> RootBackend.APATCH
-        RootBackend.MAGISK in managers -> RootBackend.MAGISK
-        else -> RootBackend.NONE
-    }
+    private fun pickPrimaryManager(managers: List<InstalledRootManager>): InstalledRootManager? =
+        managers.firstOrNull { it.backend == RootBackend.KERNEL_SU }
+            ?: managers.firstOrNull { it.backend == RootBackend.APATCH }
+            ?: managers.firstOrNull { it.backend == RootBackend.MAGISK }
+            ?: managers.firstOrNull()
 }

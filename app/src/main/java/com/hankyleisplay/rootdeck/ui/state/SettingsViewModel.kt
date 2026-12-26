@@ -34,6 +34,12 @@ class SettingsViewModel(
         }
     }
 
+    fun setAutoCheckUpdates(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setAutoCheckUpdates(enabled)
+        }
+    }
+
     companion object {
         fun factory(settingsRepository: SettingsRepository): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {

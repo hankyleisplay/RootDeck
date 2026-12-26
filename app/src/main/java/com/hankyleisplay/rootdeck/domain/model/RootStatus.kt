@@ -50,5 +50,7 @@ data class RootStatus(
     val accessState: RootAccessState = if (isRooted) RootAccessState.GRANTED else RootAccessState.NO_ROOT,
     val errorMessage: String? = null,
     val detectedManagerHint: RootBackend = RootBackend.NONE,
+    val detectedManagerPackage: String? = null,
+    val detectedManagerName: String? = null,
     val diagnostics: String? = null,
 )

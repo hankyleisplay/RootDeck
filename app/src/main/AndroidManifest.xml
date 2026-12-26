@@ -2,10 +2,16 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- 本機優先、無網路連線、無廣告無追蹤；僅宣告 QUERY_ALL_PACKAGES 以於 Android 11+ 解析已授權應用程式名稱與圖示 -->
+    <!-- 僅宣告 QUERY_ALL_PACKAGES 以於 Android 11+ 解析已授權應用程式名稱與圖示、查詢 KernelSU profile get -->
     <uses-permission
         android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
+
+    <!-- INTERNET 僅用於使用者可關閉的 GitHub Releases 自動更新檢查（hankyleisplay/RootDeck），無廣告、無遙測、無追蹤 -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- 僅於使用者確認下載並通過 SHA-256 與正式簽章指紋驗證後喚起系統安裝器 -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
         android:name=".RootDeckApplication"
@@ -25,6 +31,16 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
     </application>
 
 </manifest>

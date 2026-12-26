@@ -376,7 +376,12 @@ class ProcessRootShell(
 ) : RootShell {
 
     override fun hasVisibleSuBinary(): Boolean {
-        return suBinaryCandidates.any { path ->
+        val pathCandidates = System.getenv("PATH")
+            ?.split(':')
+            ?.filter { it.isNotBlank() }
+            ?.map { dir -> "${dir.trimEnd('/')}/su" }
+            .orEmpty()
+        return (suBinaryCandidates + pathCandidates).distinct().any { path ->
             runCatching { File(path).exists() }.getOrDefault(false)
         }
     }
@@ -469,6 +474,7 @@ class ProcessRootShell(
             "/system/xbin/su",
             "/sbin/su",
             "/su/bin/su",
+            "/debug_ramdisk/su",
             "/data/adb/ksu/bin/su",
             "/data/adb/ap/bin/su",
         )

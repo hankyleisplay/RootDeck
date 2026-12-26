@@ -30,11 +30,15 @@ class SettingsRepositoryTest {
         repo.setLanguage(AppLanguage.EN)
         repo.setUseMockMode(true)
         repo.setRootGrantHistory(everGranted = false, previouslyDenied = true)
+        repo.setAutoCheckUpdates(false)
+        repo.setLastUpdateCheckEpochMs(1_800_000_000_000L)
         assertEquals(ThemeMode.LIGHT, repo.observeSettings().value.themeMode)
         assertEquals(AppLanguage.EN, repo.observeSettings().value.language)
         assertTrue(repo.observeSettings().value.useMockMode)
         assertFalse(repo.observeSettings().value.rootEverGranted)
         assertTrue(repo.observeSettings().value.rootPreviouslyDenied)
+        assertFalse(repo.observeSettings().value.autoCheckUpdates)
+        assertEquals(1_800_000_000_000L, repo.observeSettings().value.lastUpdateCheckEpochMs)
     }
 
     @Test
@@ -49,11 +53,15 @@ class SettingsRepositoryTest {
         assertFalse(firstRepo.observeSettings().value.useMockMode)
         assertFalse(firstRepo.observeSettings().value.rootEverGranted)
         assertFalse(firstRepo.observeSettings().value.rootPreviouslyDenied)
+        assertTrue(firstRepo.observeSettings().value.autoCheckUpdates)
+        assertEquals(0L, firstRepo.observeSettings().value.lastUpdateCheckEpochMs)
 
         firstRepo.setThemeMode(ThemeMode.SYSTEM)
         firstRepo.setLanguage(AppLanguage.EN)
         firstRepo.setUseMockMode(true)
         firstRepo.setRootGrantHistory(everGranted = true, previouslyDenied = false)
+        firstRepo.setAutoCheckUpdates(false)
+        firstRepo.setLastUpdateCheckEpochMs(1_799_000_000_000L)
 
         val secondRepo = SharedPreferencesSettingsRepository(context)
         assertEquals(ThemeMode.SYSTEM, secondRepo.observeSettings().value.themeMode)
@@ -61,6 +69,8 @@ class SettingsRepositoryTest {
         assertTrue(secondRepo.observeSettings().value.useMockMode)
         assertTrue(secondRepo.observeSettings().value.rootEverGranted)
         assertFalse(secondRepo.observeSettings().value.rootPreviouslyDenied)
+        assertFalse(secondRepo.observeSettings().value.autoCheckUpdates)
+        assertEquals(1_799_000_000_000L, secondRepo.observeSettings().value.lastUpdateCheckEpochMs)
     }
 
     @Test

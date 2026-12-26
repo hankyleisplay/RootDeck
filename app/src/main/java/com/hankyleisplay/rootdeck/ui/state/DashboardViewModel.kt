@@ -53,6 +53,7 @@ class DashboardViewModel(
 
     private val pendingQuickAction = MutableStateFlow<QuickActionType?>(null)
     private val isRefreshing = MutableStateFlow(false)
+    private var awaitingManagerReturn = false
 
     private val _events = MutableSharedFlow<DashboardEvent>(extraBufferCapacity = 4)
     val events: SharedFlow<DashboardEvent> = _events.asSharedFlow()
@@ -121,6 +122,30 @@ class DashboardViewModel(
                     previouslyDenied = currentSettings.rootPreviouslyDenied,
                 )
                 handleGrantTransition(status, isExplicitRequest = false)
+            } finally {
+                isRefreshing.value = false
+            }
+        }
+    }
+
+    fun markAwaitingManagerReturn() {
+        awaitingManagerReturn = true
+    }
+
+    fun onAppResumed() {
+        if (settingsRepository.observeSettings().value.useMockMode || isRefreshing.value) return
+        val current = rootSystemRepository.observeRootStatus().value.accessState
+        if (!awaitingManagerReturn && current != RootAccessState.MANAGER_GRANT_REQUIRED) {
+            return
+        }
+        awaitingManagerReturn = false
+        viewModelScope.launch {
+            isRefreshing.value = true
+            try {
+                val status = rootSystemRepository.refreshStatus()
+                if (status.accessState == RootAccessState.GRANTED) {
+                    handleGrantTransition(status, isExplicitRequest = true)
+                }
             } finally {
                 isRefreshing.value = false
             }

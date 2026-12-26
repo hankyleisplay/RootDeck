@@ -83,6 +83,10 @@ fun SuperuserScreen(
     modifier: Modifier = Modifier,
     onRequestRoot: () -> Unit = onRetryRoot,
     detectedManagerHint: RootBackend = RootBackend.NONE,
+    detectedManagerPackage: String? = null,
+    detectedManagerName: String? = null,
+    onOpenManager: (() -> Unit)? = null,
+    onCopyDiagnostics: ((String) -> Unit)? = null,
 ) {
     val strings = LocalAppStrings.current
     val ext = RootDeckThemeDefaults.colors
@@ -105,7 +109,10 @@ fun SuperuserScreen(
                 accessState = uiState.rootAccessState,
                 errorMessage = null,
                 detectedManagerHint = detectedManagerHint,
+                detectedManagerPackage = detectedManagerPackage,
+                detectedManagerName = detectedManagerName,
                 onRequestRoot = onRequestRoot,
+                onOpenManager = onOpenManager,
                 onRetry = onRetryRoot,
                 onSwitchToMock = onSwitchToMockMode,
             )
@@ -159,7 +166,10 @@ fun SuperuserScreen(
                 NoticeBanner(text = noticeText, isError = noticeIsError)
             }
             if (!uiState.capabilities.diagnostics.isNullOrBlank()) {
-                ExpandableDiagnosticsSection(diagnostics = uiState.capabilities.diagnostics)
+                ExpandableDiagnosticsSection(
+                    diagnostics = uiState.capabilities.diagnostics,
+                    onCopyDiagnostics = onCopyDiagnostics,
+                )
             }
 
             SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {

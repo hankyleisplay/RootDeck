@@ -144,7 +144,7 @@ jobs:
           set -euo pipefail
           VERSION="${GITHUB_REF_NAME}"
           if [[ "$VERSION" != v* ]]; then
-            VERSION="v0.2.1-dispatch"
+            VERSION="v0.2.2-dispatch"
           fi
           mkdir -p release-output
           APK_SRC="app/build/outputs/apk/release/app-release.apk"

@@ -4,6 +4,7 @@ import com.hankyleisplay.rootdeck.data.preferences.InMemorySettingsRepository
 import com.hankyleisplay.rootdeck.data.root.AppMetadataResolver
 import com.hankyleisplay.rootdeck.data.root.DeviceInfoProvider
 import com.hankyleisplay.rootdeck.data.root.InstalledPackageInfo
+import com.hankyleisplay.rootdeck.data.root.InstalledRootManager
 import com.hankyleisplay.rootdeck.data.root.RealModuleRepository
 import com.hankyleisplay.rootdeck.data.root.RealRootSystemRepository
 import com.hankyleisplay.rootdeck.data.root.RealSuperuserRepository
@@ -138,7 +139,7 @@ class RootPermissionFlowTest {
     }
 
     private class FakeResolver(
-        var managers: Set<RootBackend> = emptySet(),
+        var managers: List<InstalledRootManager> = emptyList(),
     ) : AppMetadataResolver {
         override fun resolveForUid(uid: Int, fallbackPackage: String?): ResolvedAppMetadata =
             ResolvedAppMetadata(fallbackPackage ?: "uid.$uid", "App $uid")
@@ -146,14 +147,22 @@ class RootPermissionFlowTest {
         override fun selfPackageName(): String = "com.hankyleisplay.rootdeck"
         override fun selfUid(): Int = 10333
         override fun getInstalledPackages(): List<InstalledPackageInfo> = emptyList()
-        override fun detectInstalledRootManagers(): Set<RootBackend> = managers
+        override fun detectInstalledRootManagers(): List<InstalledRootManager> = managers
     }
+
+    private fun magiskManagers() = listOf(
+        InstalledRootManager(RootBackend.MAGISK, "com.topjohnwu.magisk", "Magisk"),
+    )
+
+    private fun ksuManagers() = listOf(
+        InstalledRootManager(RootBackend.KERNEL_SU, "com.rifsxd.ksunext", "KernelSU Next"),
+    )
 
     @Test
     fun firstLaunchStaysNeedsRequestWithoutCallingSu() = runTest {
         val shell = FlowFakeRootShell(suVisible = true)
         val settingsRepo = InMemorySettingsRepository(AppSettings(useMockMode = false))
-        val sysRepo = RealRootSystemRepository(shell, fakeDeviceProvider, FakeResolver(setOf(RootBackend.MAGISK)))
+        val sysRepo = RealRootSystemRepository(shell, fakeDeviceProvider, FakeResolver(magiskManagers()))
         val modRepo = RealModuleRepository(shell, sysRepo)
         val suRepo = RealSuperuserRepository(shell, sysRepo, FakeResolver())
         val vm = DashboardViewModel(sysRepo, modRepo, suRepo, settingsRepo)
@@ -174,7 +183,7 @@ class RootPermissionFlowTest {
             onRequest = { gate.await() },
         )
         val settingsRepo = InMemorySettingsRepository(AppSettings(useMockMode = false))
-        val resolver = FakeResolver(setOf(RootBackend.MAGISK))
+        val resolver = FakeResolver(magiskManagers())
         val sysRepo = RealRootSystemRepository(shell, fakeDeviceProvider, resolver)
         val modRepo = RealModuleRepository(shell, sysRepo)
         val suRepo = RealSuperuserRepository(shell, sysRepo, resolver)
@@ -213,7 +222,7 @@ class RootPermissionFlowTest {
             },
         )
         val settingsRepo = InMemorySettingsRepository(AppSettings(useMockMode = false))
-        val resolver = FakeResolver(setOf(RootBackend.MAGISK))
+        val resolver = FakeResolver(magiskManagers())
         val sysRepo = RealRootSystemRepository(shell, fakeDeviceProvider, resolver)
         val vm = DashboardViewModel(
             sysRepo,
@@ -258,7 +267,7 @@ class RootPermissionFlowTest {
             },
         )
         val settingsRepo = InMemorySettingsRepository(AppSettings(useMockMode = false))
-        val resolver = FakeResolver(setOf(RootBackend.MAGISK))
+        val resolver = FakeResolver(magiskManagers())
         val sysRepo = RealRootSystemRepository(shell, fakeDeviceProvider, resolver)
         val vm = DashboardViewModel(
             sysRepo,
@@ -278,7 +287,7 @@ class RootPermissionFlowTest {
     fun ksuManagerWithoutVisibleSuGuidesToManagerGrantRequired() = runTest {
         val shell = FlowFakeRootShell(suVisible = false)
         val settingsRepo = InMemorySettingsRepository(AppSettings(useMockMode = false))
-        val resolver = FakeResolver(setOf(RootBackend.KERNEL_SU))
+        val resolver = FakeResolver(ksuManagers())
         val sysRepo = RealRootSystemRepository(shell, fakeDeviceProvider, resolver)
         val vm = DashboardViewModel(
             sysRepo,
@@ -305,7 +314,7 @@ class RootPermissionFlowTest {
             },
         )
         val settingsRepo = InMemorySettingsRepository(AppSettings(useMockMode = false))
-        val resolver = FakeResolver(emptySet())
+        val resolver = FakeResolver(emptyList())
         val sysRepo = RealRootSystemRepository(shell, fakeDeviceProvider, resolver)
         val vm = DashboardViewModel(
             sysRepo,

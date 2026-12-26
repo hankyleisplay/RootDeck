@@ -103,6 +103,9 @@ fun ModulesScreen(
     modifier: Modifier = Modifier,
     onRequestRoot: () -> Unit = onRetryRoot,
     detectedManagerHint: RootBackend = RootBackend.NONE,
+    detectedManagerPackage: String? = null,
+    detectedManagerName: String? = null,
+    onOpenManager: (() -> Unit)? = null,
 ) {
     val strings = LocalAppStrings.current
     val hasActiveRoot = uiState.rootAccessState == RootAccessState.GRANTED ||
@@ -124,7 +127,10 @@ fun ModulesScreen(
                 accessState = uiState.rootAccessState,
                 errorMessage = null,
                 detectedManagerHint = detectedManagerHint,
+                detectedManagerPackage = detectedManagerPackage,
+                detectedManagerName = detectedManagerName,
                 onRequestRoot = onRequestRoot,
+                onOpenManager = onOpenManager,
                 onRetry = onRetryRoot,
                 onSwitchToMock = onSwitchToMockMode,
             )

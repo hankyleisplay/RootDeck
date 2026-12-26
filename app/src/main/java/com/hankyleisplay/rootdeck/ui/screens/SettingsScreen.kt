@@ -27,10 +27,12 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.SettingsBrightness
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -39,6 +41,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -59,6 +62,8 @@ import com.hankyleisplay.rootdeck.domain.model.ThemeMode
 import com.hankyleisplay.rootdeck.ui.components.DeckCard
 import com.hankyleisplay.rootdeck.ui.components.StatusPill
 import com.hankyleisplay.rootdeck.ui.i18n.LocalAppStrings
+import com.hankyleisplay.rootdeck.ui.state.UpdateStatusFeedback
+import com.hankyleisplay.rootdeck.ui.state.UpdateUiState
 import com.hankyleisplay.rootdeck.ui.theme.MonospaceTextStyle
 import com.hankyleisplay.rootdeck.ui.theme.RootDeckThemeDefaults
 
@@ -70,6 +75,9 @@ fun SettingsScreen(
     onLanguageSelect: (AppLanguage) -> Unit,
     onUseMockModeSelect: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    updateUiState: UpdateUiState = UpdateUiState(),
+    onAutoCheckUpdatesChange: (Boolean) -> Unit = {},
+    onCheckUpdatesNow: () -> Unit = {},
 ) {
     val strings = LocalAppStrings.current
     val ext = RootDeckThemeDefaults.colors
@@ -145,6 +153,84 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                }
+            }
+        }
+
+        // App Updates (GitHub Releases, optional & user-confirmed)
+        item {
+            DeckCard(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    SettingsSectionHeader(
+                        icon = Icons.Rounded.SystemUpdate,
+                        title = strings.updateSection,
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = strings.autoCheckUpdatesTitle,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = strings.autoCheckUpdatesHint,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Switch(
+                            checked = settings.autoCheckUpdates,
+                            onCheckedChange = onAutoCheckUpdatesChange,
+                        )
+                    }
+                    HorizontalDivider(color = ext.cardBorder.copy(alpha = 0.5f))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        val feedbackText = when (val fb = updateUiState.statusFeedback) {
+                            UpdateStatusFeedback.Idle -> ""
+                            is UpdateStatusFeedback.UpToDate -> strings.updateUpToDate(fb.version)
+                            is UpdateStatusFeedback.Available -> strings.updateAvailableBanner(fb.tagName)
+                            is UpdateStatusFeedback.Error -> fb.message
+                        }
+                        val feedbackColor = when (updateUiState.statusFeedback) {
+                            is UpdateStatusFeedback.Available -> MaterialTheme.colorScheme.primary
+                            is UpdateStatusFeedback.Error -> MaterialTheme.colorScheme.error
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                        Text(
+                            text = if (updateUiState.isChecking) strings.checkingUpdatesLabel else feedbackText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = feedbackColor,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        OutlinedButton(
+                            onClick = onCheckUpdatesNow,
+                            enabled = !updateUiState.isChecking,
+                            shape = RoundedCornerShape(14.dp),
+                        ) {
+                            if (updateUiState.isChecking) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(15.dp),
+                                    strokeWidth = 2.dp,
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                            }
+                            Text(strings.checkUpdatesNowButton)
+                        }
+                    }
                 }
             }
         }

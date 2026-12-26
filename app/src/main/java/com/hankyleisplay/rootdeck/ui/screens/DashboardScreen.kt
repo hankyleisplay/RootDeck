@@ -1,5 +1,13 @@
 package com.hankyleisplay.rootdeck.ui.screens
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -17,6 +25,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,6 +42,7 @@ import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.SettingsBackupRestore
 import androidx.compose.material.icons.rounded.Smartphone
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
@@ -47,9 +57,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -58,12 +75,19 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.hankyleisplay.rootdeck.domain.model.DeviceInfo
 import com.hankyleisplay.rootdeck.domain.model.QuickActionType
+import com.hankyleisplay.rootdeck.domain.model.ReleaseInfo
 import com.hankyleisplay.rootdeck.domain.model.RootAccessState
 import com.hankyleisplay.rootdeck.domain.model.RootBackend
+import com.hankyleisplay.rootdeck.domain.model.RootDisplayFormatter
 import com.hankyleisplay.rootdeck.domain.model.RootStatus
 import com.hankyleisplay.rootdeck.domain.model.SystemIntegrity
 import com.hankyleisplay.rootdeck.ui.components.DeckCard
@@ -76,6 +100,7 @@ import com.hankyleisplay.rootdeck.ui.components.StatusPill
 import com.hankyleisplay.rootdeck.ui.i18n.AppStrings
 import com.hankyleisplay.rootdeck.ui.i18n.LocalAppStrings
 import com.hankyleisplay.rootdeck.ui.state.DashboardUiState
+import com.hankyleisplay.rootdeck.ui.theme.LocalReducedMotion
 import com.hankyleisplay.rootdeck.ui.theme.MonospaceTextStyle
 import com.hankyleisplay.rootdeck.ui.theme.RootDeckThemeDefaults
 import kotlin.math.cos
@@ -92,6 +117,10 @@ fun DashboardScreen(
     onDismissQuickAction: () -> Unit,
     modifier: Modifier = Modifier,
     onRequestRoot: () -> Unit = onRefresh,
+    onOpenManager: (() -> Unit)? = null,
+    onCopyDiagnostics: ((String) -> Unit)? = null,
+    availableUpdate: ReleaseInfo? = null,
+    onUpdateClick: () -> Unit = {},
 ) {
     val strings = LocalAppStrings.current
     val hasActiveRoot = uiState.accessState == RootAccessState.GRANTED ||
@@ -110,6 +139,15 @@ fun DashboardScreen(
                 onRefresh = onRefresh,
                 isRefreshing = uiState.isRefreshing,
             )
+        }
+
+        if (availableUpdate != null) {
+            item {
+                UpdateAvailableBanner(
+                    tagName = availableUpdate.tagName,
+                    onClick = onUpdateClick,
+                )
+            }
         }
 
         if (uiState.isMockMode) {
@@ -134,14 +172,20 @@ fun DashboardScreen(
                     accessState = uiState.accessState,
                     errorMessage = uiState.rootStatus.errorMessage,
                     detectedManagerHint = uiState.rootStatus.detectedManagerHint,
+                    detectedManagerPackage = uiState.rootStatus.detectedManagerPackage,
+                    detectedManagerName = uiState.rootStatus.detectedManagerName,
                     onRequestRoot = onRequestRoot,
+                    onOpenManager = onOpenManager,
                     onRetry = onRefresh,
                     onSwitchToMock = onSwitchToMockMode,
                 )
             }
             if (!uiState.rootStatus.diagnostics.isNullOrBlank()) {
                 item {
-                    ExpandableDiagnosticsSection(diagnostics = uiState.rootStatus.diagnostics)
+                    ExpandableDiagnosticsSection(
+                        diagnostics = uiState.rootStatus.diagnostics,
+                        onCopyDiagnostics = onCopyDiagnostics,
+                    )
                 }
             }
             item {
@@ -156,7 +200,10 @@ fun DashboardScreen(
                             isError = false,
                         )
                         if (!uiState.rootStatus.diagnostics.isNullOrBlank()) {
-                            ExpandableDiagnosticsSection(diagnostics = uiState.rootStatus.diagnostics)
+                            ExpandableDiagnosticsSection(
+                                diagnostics = uiState.rootStatus.diagnostics,
+                                onCopyDiagnostics = onCopyDiagnostics,
+                            )
                         }
                     }
                 }
@@ -309,6 +356,41 @@ private fun DashboardHeader(
 }
 
 @Composable
+private fun UpdateAvailableBanner(
+    tagName: String,
+    onClick: () -> Unit,
+) {
+    val strings = LocalAppStrings.current
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.SystemUpdate,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = strings.updateAvailableBanner(tagName),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
 private fun RootStatusHeroCard(
     rootStatus: RootStatus,
     enabledModulesCount: Int,
@@ -318,6 +400,19 @@ private fun RootStatusHeroCard(
 ) {
     val strings = LocalAppStrings.current
     val ext = RootDeckThemeDefaults.colors
+    val reducedMotion = LocalReducedMotion.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var isResumed by remember(lifecycleOwner) {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, _ ->
+            isResumed = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     val accessState = rootStatus.accessState
     val isActive = accessState == RootAccessState.GRANTED || accessState == RootAccessState.MOCK
     val isIndeterminate = accessState == RootAccessState.GRANTED && rootStatus.backend == RootBackend.INDETERMINATE
@@ -348,19 +443,75 @@ private fun RootStatusHeroCard(
         else -> listOf(MaterialTheme.colorScheme.error, MaterialTheme.colorScheme.error.copy(alpha = 0.7f), MaterialTheme.colorScheme.error)
     }
 
-    val accentTint = when {
+    val rawAccentTint = when {
         isActive && !isIndeterminate -> MaterialTheme.colorScheme.primary
         isWarning -> ext.warning
         isPending -> MaterialTheme.colorScheme.primary
         else -> MaterialTheme.colorScheme.error
     }
 
-    val sweepAngle = when {
-        isIndeterminate -> 220f
-        isActive -> 308f
-        isWarning -> 130f
-        isPending -> 90f
-        else -> 56f
+    val accentTint = if (reducedMotion) {
+        rawAccentTint
+    } else {
+        val animated by animateColorAsState(
+            targetValue = rawAccentTint,
+            animationSpec = tween(durationMillis = 380, easing = FastOutSlowInEasing),
+            label = "rootAccent",
+        )
+        animated
+    }
+
+    val targetSweep = RootDisplayFormatter.targetSweepAngle(accessState, rootStatus.backend)
+    val animatedSweep = if (reducedMotion) {
+        targetSweep
+    } else {
+        val sweepAnim = remember { Animatable(0f) }
+        LaunchedEffect(targetSweep) {
+            sweepAnim.animateTo(
+                targetValue = targetSweep,
+                animationSpec = tween(durationMillis = 750, easing = FastOutSlowInEasing),
+            )
+        }
+        sweepAnim.value
+    }
+
+    val glowPulse = if (!reducedMotion && isActive && !isIndeterminate && isResumed) {
+        val infiniteTransition = rememberInfiniteTransition(label = "rootGlow")
+        val alpha by infiniteTransition.animateFloat(
+            initialValue = 0.36f,
+            targetValue = 0.64f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 3600, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "glowAlpha",
+        )
+        alpha
+    } else {
+        0.50f
+    }
+
+    val ringSubtitle = when {
+        isIndeterminate -> strings.backendIndeterminateShort
+        isActive -> RootDisplayFormatter.formatRingSubtitle(
+            backend = rootStatus.backend,
+            backendVersion = rootStatus.backendVersion,
+            indeterminateLabel = strings.backendIndeterminateShort,
+        )
+        accessState == RootAccessState.MANAGER_GRANT_REQUIRED && rootStatus.detectedManagerHint != RootBackend.NONE ->
+            rootStatus.detectedManagerName ?: rootStatus.detectedManagerHint.displayName
+        else -> "su -c id"
+    }
+
+    val modePillText = when {
+        isActive -> RootDisplayFormatter.formatModeSummary(
+            workingModePrefix = strings.workingModePrefix,
+            workingMode = rootStatus.workingMode,
+            suVersion = rootStatus.suVersion,
+            isIndeterminate = isIndeterminate,
+            indeterminateLabel = strings.backendIndeterminateShort,
+        )
+        else -> "Magisk / KernelSU / APatch"
     }
 
     DeckCard(
@@ -370,20 +521,20 @@ private fun RootStatusHeroCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(
-                            if (isActive && !isIndeterminate) {
-                                ext.heroGlow.copy(alpha = if (ext.isDark) 0.55f else 0.7f)
-                            } else {
-                                accentTint.copy(alpha = if (ext.isDark) 0.14f else 0.12f)
-                            },
-                            Color.Transparent,
+                .drawBehind {
+                    val glowBaseColor = if (isActive && !isIndeterminate) {
+                        ext.heroGlow.copy(alpha = (if (ext.isDark) 0.85f else 0.95f) * glowPulse)
+                    } else {
+                        accentTint.copy(alpha = (if (ext.isDark) 0.24f else 0.20f) * glowPulse)
+                    }
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            colors = listOf(glowBaseColor, Color.Transparent),
+                            center = Offset(size.width / 2f, 116.dp.toPx()),
+                            radius = 170.dp.toPx(),
                         ),
-                        center = Offset(520f, 180f),
-                        radius = 520f,
-                    ),
-                )
+                    )
+                }
                 .padding(horizontal = 20.dp, vertical = 22.dp),
         ) {
             Column(
@@ -425,41 +576,64 @@ private fun RootStatusHeroCard(
                             )
                         }
 
-                        drawArc(
+                        drawCircle(
                             color = ext.ringTrack,
-                            startAngle = 0f,
-                            sweepAngle = 360f,
-                            useCenter = false,
-                            topLeft = topLeft,
-                            size = arcSize,
-                            style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
+                            radius = arcDiameter / 2f,
+                            center = center,
+                            style = Stroke(width = strokeWidth),
                         )
 
-                        drawArc(
-                            color = accentTint.copy(alpha = 0.2f),
-                            startAngle = -90f,
-                            sweepAngle = sweepAngle,
-                            useCenter = false,
-                            topLeft = topLeft,
-                            size = arcSize,
-                            style = Stroke(width = strokeWidth + 10.dp.toPx(), cap = StrokeCap.Round),
-                        )
-
-                        drawArc(
-                            brush = Brush.sweepGradient(
-                                colors = ringColors,
+                        val isFullCircle = animatedSweep >= 359.5f
+                        if (isFullCircle) {
+                            drawCircle(
+                                color = accentTint.copy(alpha = 0.2f * (glowPulse / 0.50f)),
+                                radius = arcDiameter / 2f,
                                 center = center,
-                            ),
-                            startAngle = -90f,
-                            sweepAngle = sweepAngle,
-                            useCenter = false,
-                            topLeft = topLeft,
-                            size = arcSize,
-                            style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
-                        )
+                                style = Stroke(width = strokeWidth + 10.dp.toPx()),
+                            )
+                            drawArc(
+                                brush = Brush.sweepGradient(
+                                    colors = ringColors,
+                                    center = center,
+                                ),
+                                startAngle = -90f,
+                                sweepAngle = 360f,
+                                useCenter = false,
+                                topLeft = topLeft,
+                                size = arcSize,
+                                style = Stroke(width = strokeWidth, cap = StrokeCap.Butt),
+                            )
+                        } else if (animatedSweep > 0.5f) {
+                            drawArc(
+                                color = accentTint.copy(alpha = 0.2f),
+                                startAngle = -90f,
+                                sweepAngle = animatedSweep,
+                                useCenter = false,
+                                topLeft = topLeft,
+                                size = arcSize,
+                                style = Stroke(width = strokeWidth + 10.dp.toPx(), cap = StrokeCap.Round),
+                            )
+                            drawArc(
+                                brush = Brush.sweepGradient(
+                                    colors = ringColors,
+                                    center = center,
+                                ),
+                                startAngle = -90f,
+                                sweepAngle = animatedSweep,
+                                useCenter = false,
+                                topLeft = topLeft,
+                                size = arcSize,
+                                style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
+                            )
+                        }
                     }
 
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(
+                        modifier = Modifier
+                            .widthIn(max = 122.dp)
+                            .padding(horizontal = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
                         Box(
                             modifier = Modifier
                                 .size(44.dp)
@@ -488,22 +662,20 @@ private fun RootStatusHeroCard(
                             },
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = TextAlign.Center,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = when {
-                                isIndeterminate -> strings.backendIndeterminateShort
-                                isActive -> "${rootStatus.backend.displayName} · ${rootStatus.backendVersion.substringBefore(" ")}"
-                                accessState == RootAccessState.MANAGER_GRANT_REQUIRED && rootStatus.detectedManagerHint != RootBackend.NONE ->
-                                    rootStatus.detectedManagerHint.displayName
-                                else -> "su -c id"
-                            },
-                            style = MaterialTheme.typography.labelMedium,
+                            text = ringSubtitle,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontSize = if (ringSubtitle.length > 14) 11.sp else MaterialTheme.typography.labelMedium.fontSize,
+                            ),
                             color = accentTint,
                             fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
@@ -512,14 +684,13 @@ private fun RootStatusHeroCard(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 StatusPill(
-                    text = when {
-                        isIndeterminate -> "${strings.backendIndeterminateShort} · su ${rootStatus.suVersion}"
-                        isActive -> "${strings.workingModePrefix}: ${rootStatus.workingMode} · su ${rootStatus.suVersion}"
-                        else -> "Magisk / KernelSU / APatch"
-                    },
+                    text = modePillText,
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                     contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     dotColor = if (isActive && !isIndeterminate) ext.success else accentTint,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                    maxLines = 2,
+                    textAlign = TextAlign.Center,
                 )
 
                 if (isActive) {

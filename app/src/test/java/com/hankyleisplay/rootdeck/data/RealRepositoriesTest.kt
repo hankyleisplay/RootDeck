@@ -7,6 +7,7 @@ import com.hankyleisplay.rootdeck.data.preferences.InMemorySettingsRepository
 import com.hankyleisplay.rootdeck.data.root.AppMetadataResolver
 import com.hankyleisplay.rootdeck.data.root.DeviceInfoProvider
 import com.hankyleisplay.rootdeck.data.root.InstalledPackageInfo
+import com.hankyleisplay.rootdeck.data.root.InstalledRootManager
 import com.hankyleisplay.rootdeck.data.root.RealModuleRepository
 import com.hankyleisplay.rootdeck.data.root.RealRootSystemRepository
 import com.hankyleisplay.rootdeck.data.root.RealSuperuserRepository
@@ -74,7 +75,7 @@ class RealRepositoriesTest {
     }
 
     private class FakeResolver(
-        var managers: Set<RootBackend> = emptySet(),
+        var managers: List<InstalledRootManager> = emptyList(),
         var installed: List<InstalledPackageInfo> = listOf(
             InstalledPackageInfo("com.hankyleisplay.rootdeck", 10333, "RootDeck", false),
             InstalledPackageInfo("com.termux", 10241, "Termux", false),
@@ -92,7 +93,7 @@ class RealRepositoriesTest {
         override fun selfPackageName(): String = "com.hankyleisplay.rootdeck"
         override fun selfUid(): Int = 10333
         override fun getInstalledPackages(): List<InstalledPackageInfo> = installed
-        override fun detectInstalledRootManagers(): Set<RootBackend> = managers
+        override fun detectInstalledRootManagers(): List<InstalledRootManager> = managers
     }
 
     private fun magiskProbeOutput(withLeftoverKsud: Boolean = false): String = buildString {

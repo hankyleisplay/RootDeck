@@ -17,16 +17,16 @@
 
 ---
 
-> **v0.2.1 重要升級提示**：本版本起已啟用**正式獨立 Keystore 簽章**。從 `v0.1.0` / `v0.2.0`（預覽 Debug 簽章）升級時，**請先移除舊版 App 再安裝 `RootDeck-v0.2.1.apk`**。
+> **升級提示**：`v0.2.2` 與 `v0.2.1` 共用同一把**正式獨立 Keystore 簽章**，可直接覆蓋升級（後續版本亦支援 App 內驗證更新）。若從 `v0.1.0` / `v0.2.0`（預覽 Debug 簽章）升級，請先移除舊版再安裝。
 
 ---
 
-## 💡 核心原則
+## 💡 核心原則與定位
 
-與 **Aether 系列**專案一致：
+**不取代官方管理器**，專注打造跨後端（Magisk / KernelSU / APatch）統一介面、流暢繁體中文 UI 與診斷工具：
 
-- **本機優先（Local-First）**：所有偵測、模組與權限操作皆直接於裝置本機執行。
-- **隱私至上（Privacy）**：**無 `INTERNET` 網路權限**、無廣告、無遙測、無追蹤；僅宣告 `QUERY_ALL_PACKAGES` 用於本機解析已授權 App 的真實名稱、圖示與 KernelSU `profile get` 查詢。
+- **本機優先（Local-First）**：所有 Root 偵測、模組與權限操作皆直接於裝置本機執行。
+- **隱私至上（Privacy）**：零廣告、零遙測、零追蹤 SDK。`INTERNET` 權限**僅用於使用者可隨時關閉的 GitHub Releases 更新檢查**（`hankyleisplay/RootDeck`）；`REQUEST_INSTALL_PACKAGES` 僅在通過 SHA-256 與正式簽章驗證後喚起系統安裝器；`QUERY_ALL_PACKAGES` 僅用於本機解析 App 名稱、圖示與 KernelSU `profile get` 查詢。
 - **開源自由（Open Source）**：採用 GNU GPL v3.0 授權。
 - **繁體中文優先**：預設繁體中文（台灣）介面，支援即時切換 English。
 - **深色優先設計**：Material 3 深藍（`#080E1A`）+ 青色（`#22D3EE`）視覺語言，支援淺色與跟隨系統主題。
@@ -37,13 +37,13 @@
 
 RootDeck 採 **對稱式主動證據偵測**（交叉驗證 `su -v`、SELinux context、`magiskd` socket、`ksud debug version` kernel UAPI、`ksud profile get <self>` 與 APatch `package_config`），而非僅判斷 binary 或 `/data/adb/*` 目錄是否存在：
 
-| 方案 | 主動偵測 | 模組列表 / 啟停 / 標記移除 | 模組 ZIP 安裝 | 超級使用者權限 |
+| 方案 | 主動偵測 / 授權引導 | 模組列表 / 啟停 / 標記移除 | 模組 ZIP 安裝 | 超級使用者權限 |
 | :--- | :---: | :---: | :---: | :--- |
-| **Magisk** | ✅ `su -v` / `u:r:magisk` / `magiskd` | ✅ `/data/adb/modules` | ✅ `magisk --install-module` | ✅ 讀寫 `/data/adb/magisk.db` |
-| **KernelSU / KernelSU-Next** | ✅ `su -v` / kernel UAPI / `allow_su` | ✅ `/data/adb/modules` | ✅ `ksud module install` | 🔎 唯讀（`ksud profile get <pkg>` JSON 批次查詢） |
-| **APatch** | ✅ `su -v` / `package_config` | ✅ `/data/adb/modules` | ✅ `apd module install` | ℹ️ 請於 APatch 管理器操作 |
-| **無法判定（衝突／無證據）** | ⚠️ 顯示診斷資訊 | ⚠️ 僅供檢視 | 🚫 自動停用 | 🚫 唯讀（避免寫錯資料庫） |
-| **未授權 / 無 Root** | ⚠️ 區分狀態引導 | — | — | 60s 主動請求流程；可一鍵切換 **Mock 展示模式** |
+| **Magisk** | ✅ `su -v` / `magiskd` / 60s 主動請求彈窗 | ✅ `/data/adb/modules` | ✅ `magisk --install-module` | ✅ 讀寫 `/data/adb/magisk.db` |
+| **KernelSU / KernelSU-Next** | ✅ 一鍵開啟管理器授權（Next 直達 Superuser）＋返回自動重測 | ✅ `/data/adb/modules` | ✅ `ksud module install` | 🔎 唯讀（`ksud profile get <pkg>` JSON 批次查詢） |
+| **APatch** | ✅ 一鍵開啟管理器授權＋返回自動重測 | ✅ `/data/adb/modules` | ✅ `apd module install` | ℹ️ 請於 APatch 管理器操作 |
+| **無法判定（衝突／無證據）** | ⚠️ 顯示可複製診斷報告 | ⚠️ 僅供檢視 | 🚫 自動停用 | 🚫 唯讀（避免寫錯資料庫） |
+| **未授權 / 無 Root** | ⚠️ 區分狀態引導 | — | — | 可一鍵切換 **Mock 展示模式** |
 
 ---
 
@@ -57,18 +57,18 @@ RootDeck 採 **對稱式主動證據偵測**（交叉驗證 `su -v`、SELinux co
 
 ---
 
-## 📸 功能截圖（v0.2.1）
+## 📸 功能截圖（v0.2.2）
 
 以下截圖由 **Roborazzi + Robolectric Native Graphics** 直接渲染 Jetpack Compose 實際畫面產出：
 
 <table>
   <tr>
     <td align="center" width="33%">
-      <strong>首頁儀表板（深色模式）</strong><br /><br />
+      <strong>首頁儀表板（深色模式 · 360° 滿圈）</strong><br /><br />
       <img src="docs/screenshots/dashboard-dark.png" alt="Dashboard Dark Mode" />
     </td>
     <td align="center" width="33%">
-      <strong>首頁儀表板（淺色模式）</strong><br /><br />
+      <strong>首頁儀表板（淺色模式 · 360° 滿圈）</strong><br /><br />
       <img src="docs/screenshots/dashboard-light.png" alt="Dashboard Light Mode" />
     </td>
     <td align="center" width="33%">
@@ -86,7 +86,7 @@ RootDeck 採 **對稱式主動證據偵測**（交叉驗證 `su -v`、SELinux co
       <img src="docs/screenshots/superuser-dark.png" alt="Superuser Screen" />
     </td>
     <td align="center" width="33%">
-      <strong>設定頁（執行模式／主題／語言）</strong><br /><br />
+      <strong>設定頁（執行模式／更新／主題／語言）</strong><br /><br />
       <img src="docs/screenshots/settings-dark.png" alt="Settings Screen" />
     </td>
   </tr>
@@ -94,21 +94,13 @@ RootDeck 採 **對稱式主動證據偵測**（交叉驗證 `su -v`、SELinux co
 
 ---
 
-## ✨ 功能總覽（v0.2.1）
+## ✨ 功能總覽（v0.2.2）
 
-1. **主動 Root 權限請求與 60 秒授權等待**：首次啟動顯示「需要 Root 權限」卡片與「請求 Root 權限」按鈕；清楚區分等待中、授權逾時（60s）、拒絕（記住狀態不重複彈窗）、找不到 `su` 與需至 KernelSU/APatch 管理器手動授權；授權成功後自動更新狀態、模組與權限清單。
-2. **精準主動後端偵測（修正雙 Root 殘留誤判）**：依 `RootBackendDetector` 交叉驗證目前實際提供 `su` 的方案，避免 WSA-Next 等多方案共存環境誤判；衝突時顯示「無法判定」與可展開診斷資訊，並自動停用 ZIP 安裝與授權寫入。
-3. **真實裝置資訊**：讀取 Android `Build` 與 `Os.uname().release`，即使未取得 Root 也能顯示真實機型、Android 版本、核心版本、安全修補日期與 ABI。
-4. **真實模組管理**：
-   - 解析 `/data/adb/modules/*/module.prop` 列出真實模組（id、name、version、author、description、大小）。
-   - 啟用／停用透過建立或刪除 `disable` 檔案，並標記「重啟後生效」。
-   - 移除模組透過建立 `remove` 標記檔（支援「取消移除」與確認對話框），由 Magisk / KernelSU / APatch 於下次重啟後清除，**絕不直接 `rm -rf` 刪除目錄**。
-   - 安裝模組 ZIP 透過 Android SAF 選檔器與快取暫存驗證，支援 `magisk --install-module` / `ksud module install` / `apd module install` 並顯示完整安裝輸出。
-5. **真實超級使用者權限**：
-   - **Magisk**：直接讀寫 `/data/adb/magisk.db` `policies` 表。
-   - **KernelSU / KernelSU-Next**：改採官方 `ksud profile get <package>`（移除不存在的 `profile list` / `allowlist list`），保證包含已授權的 RootDeck（計數不再誤顯示為 0），不支援時優雅顯示繁中提示並將原始錯誤收納於可展開診斷資訊。
-   - **APatch**：清楚引導至 APatch 管理器操作。
-6. **真實快速操作**：重新啟動、軟重啟（`setprop ctl.restart zygote`）、Recovery、Bootloader 全部附帶紅色確認對話框與錯誤回報。
+1. **一鍵開啟管理器授權與返回自動重測**：偵測 KernelSU / KernelSU-Next / SukiSU / APatch 且 `su` 隱藏時，主按鈕直接開啟對應管理器（KernelSU-Next 直達 Superuser 分頁），返回 App 自動重新偵測並轉為 `Root Active`。Magisk 維持「請求 Root 權限」主動觸發 60s 彈窗。
+2. **儀表板 360° 滿圈視覺與克制動態**：Active 顯示完整 360° 滿圈、其他狀態依等級呈現弧長（220°/130°/90°/56°）；自動精簡長版本字串（如 `31.1:MAGISK:R` → `31.1`），動態置中寬螢幕光暈，並支援進場掃描動畫與可尊重系統減少動態設定的呼吸光暈。
+3. **驗證式 GitHub Releases 自動更新**：設定頁可開關每日最多一次的靜默檢查，或手動立即檢查；下載安裝一律須使用者確認，並強制驗證 HTTPS GitHub 網域、`SHA256SUMS.txt` 與官方正式簽章憑證指紋。
+4. **診斷報告一鍵複製**：可展開診斷資訊並一鍵複製純文字報告（不含金鑰與隱私資訊），方便跨後端回報問題。
+5. **精準主動後端偵測與真實模組/權限管理**：支援 Magisk 完整讀寫、KernelSU-Next `ksud profile get` 唯讀批次查詢、安全 `remove` 標記檔移除模組，以及 `ValidModuleId` / `ValidPackageName` / `ValidStagedZipPath` 白名單防護。
 
 ---
 
@@ -117,38 +109,44 @@ RootDeck 採 **對稱式主動證據偵測**（交叉驗證 `su -v`、SELinux co
 所有 `su` 指令皆集中於 [`RootShell.kt`](app/src/main/java/com/hankyleisplay/rootdeck/data/root/RootShell.kt)，採 **Sealed Interface 白名單設計**：
 
 - **零任意字串執行**：不暴露任何 `exec(rawString)` API。
-- **嚴格輸入驗證**：`ValidModuleId` 禁止 `..`、`/`、空白與 shell 特殊字元；`ValidPackageName` 嚴格限制 Android 套件名格式；`ValidStagedZipPath` 僅允許 App 快取 `module_staging/module_<uuid>.zip` 並驗證 ZIP 魔術位元組（`PK\x03\x04`）。
+- **嚴格輸入驗證**：`ValidModuleId`、`ValidPackageName`、`ValidStagedZipPath`（含 ZIP 魔術位元組檢查）。
+- **供應鏈更新防護**：[`UpdateParsers.kt`](app/src/main/java/com/hankyleisplay/rootdeck/data/update/UpdateParsers.kt) 與 [`AppUpdater.kt`](app/src/main/java/com/hankyleisplay/rootdeck/data/update/AppUpdater.kt) 強制驗證每層 HTTPS 重新導向網域、SHA-256 校驗檔、套件名稱、版本代碼與唯一正式簽章憑證指紋。
 - **後端保護鎖**：後端判定為 `INDETERMINATE` 時，指令層同步封鎖 ZIP 安裝並停用授權修改。
-- **明確逾時與錯誤回報**：主動請求 Root 使用 60 秒逾時；批次 `ksud profile get` 45 秒；安裝 ZIP 120 秒；一般指令 15 秒。
 
 ```text
 app/src/main/java/com/hankyleisplay/rootdeck/
 ├── AppContainer.kt                    # 手動 DI 容器（Real / Mock / NoRootPreview）
 ├── MainActivity.kt                    # Edge-to-Edge 啟動入口
 ├── domain/
-│   ├── model/                         # RootStatus, RootAccessState, DeviceInfo, RootModule, SuperuserApp
+│   ├── model/                         # RootStatus, RootDisplayFormatter, DiagnosticsReportFormatter, AppUpdate
 │   └── repository/                    # RootSystem / Module / Superuser / Settings Repository 介面
 ├── data/
-│   ├── root/                          # RootShell 白名單, RootBackendDetector, PoliciesParser, Real* & Switchable* Repo
+│   ├── root/                          # RootShell 白名單, RootBackendDetector, RootManagerLauncher, Real* Repo
+│   ├── update/                        # UpdateParsers (純 Kotlin JSON/SemVer/SHA-256/憑證驗證), GitHubAppUpdater
 │   ├── mock/                          # MockDataSource 與 Mock*Repository（展示模式）
-│   └── preferences/                   # SharedPreferences / InMemory SettingsRepository（含授權歷史記憶）
+│   └── preferences/                   # SharedPreferences / InMemory SettingsRepository
 └── ui/
-    ├── theme/                         # Deep Navy + Cyan 深色 / Arctic Blue 淺色 Material 3 主題
+    ├── theme/                         # 主題色彩與 MotionPreferences (LocalReducedMotion)
     ├── i18n/                          # 繁體中文 / English 介面字串
-    ├── state/                         # Dashboard / Modules / Superuser / Settings ViewModel
+    ├── state/                         # Dashboard / Modules / Superuser / Settings / Update ViewModel
     ├── components/                    # NoRootDegradationCard, ExpandableDiagnosticsSection, NoticeBanner, DeckCard
     ├── screens/                       # DashboardScreen, ModulesScreen, SuperuserScreen, SettingsScreen
-    └── RootDeckApp.kt                 # 底部導覽列、SAF ZIP 選擇器與全域 Snackbar
+    └── RootDeckApp.kt                 # 底部導覽列、ON_RESUME 重測、SAF ZIP 與更新對話框
 ```
 
 ---
 
 ## 🗺️ 開發路線圖
 
-- [x] **v0.1.0**：Material 3 深藍 + 青色 UI 原型、Mock 資料分離、單元測試、Roborazzi 截圖、GitHub Release APK
-- [x] **v0.2.0**：真實 Root 偵測、`/data/adb/modules` 讀寫與 ZIP 安裝、Magisk `policies` DB、白名單 `RootShell`、無 Root 優雅降級
-- [x] **v0.2.1**：WSA-Next 實測修正（對稱式主動後端偵測、`ksud profile get` 官方介面、主動 60s Root 請求 UX、正式獨立 Keystore 簽章）
-- [ ] **未來規劃**：Magisk DenyList 檢視與編輯、模組更新檢查、KernelSU / APatch UAPI 進階整合
+- [x] **v0.1.0**：Material 3 深藍 + 青色 UI 原型、Mock 資料分離、單元測試、Roborazzi 截圖
+- [x] **v0.2.0**：真實 Root 偵測、`/data/adb/modules` 讀寫與 ZIP 安裝、Magisk `policies` DB、白名單 `RootShell`
+- [x] **v0.2.1**：WSA-Next 實測修正（對稱式主動後端偵測、`ksud profile get` 官方介面、60s 主動授權流程、正式獨立 Keystore 簽章）
+- [x] **v0.2.2**：一鍵開啟管理器授權＋返回自動重測、360° 滿圈與動態優化、SHA-256＋正式簽章驗證自動更新、診斷報告一鍵複製基礎
+- [ ] **後續差異化優先序**：
+  1. 跨後端統一儀表板（持續打磨）
+  2. 模組清單／授權政策備份匯出與還原（換機、換後端一鍵恢復）
+  3. 模組更新檢查（比對模組 `updateJson`）
+  4. 診斷報告完整匯出與一鍵分享
 
 ---
 
@@ -162,16 +160,9 @@ app/src/main/java/com/hankyleisplay/rootdeck/
 ### 常用指令
 
 ```bash
-# 執行單元測試
 ./gradlew :app:testDebugUnitTest --no-daemon
-
-# 驗證 Roborazzi 視覺截圖回歸（對應 docs/screenshots/*.png）
 ./gradlew :app:verifyRoborazziDebug --no-daemon
-
-# 重新錄製功能截圖
 ./gradlew :app:recordRoborazziDebug --no-daemon
-
-# 建置 Debug / Release APK
 ./gradlew :app:assembleDebug :app:assembleRelease --no-daemon
 ```
 

@@ -19,12 +19,18 @@ data class InstalledPackageInfo(
     val isSystemApp: Boolean,
 )
 
+data class InstalledRootManager(
+    val backend: RootBackend,
+    val packageName: String,
+    val displayName: String,
+)
+
 interface AppMetadataResolver {
     fun resolveForUid(uid: Int, fallbackPackage: String? = null): ResolvedAppMetadata
     fun selfPackageName(): String
     fun selfUid(): Int
     fun getInstalledPackages(): List<InstalledPackageInfo>
-    fun detectInstalledRootManagers(): Set<RootBackend>
+    fun detectInstalledRootManagers(): List<InstalledRootManager>
 }
 
 class AndroidAppMetadataResolver(
@@ -79,24 +85,43 @@ class AndroidAppMetadataResolver(
         }
     }
 
-    override fun detectInstalledRootManagers(): Set<RootBackend> {
-        val found = linkedSetOf<RootBackend>()
-        if (isAnyPackageInstalled(MAGISK_MANAGER_PACKAGES)) {
-            found.add(RootBackend.MAGISK)
+    override fun detectInstalledRootManagers(): List<InstalledRootManager> {
+        val found = mutableListOf<InstalledRootManager>()
+        KSU_MANAGER_PACKAGES.forEach { pkg ->
+            resolveInstalledManager(RootBackend.KERNEL_SU, pkg)?.let(found::add)
         }
-        if (isAnyPackageInstalled(KSU_MANAGER_PACKAGES)) {
-            found.add(RootBackend.KERNEL_SU)
+        APATCH_MANAGER_PACKAGES.forEach { pkg ->
+            resolveInstalledManager(RootBackend.APATCH, pkg)?.let(found::add)
         }
-        if (isAnyPackageInstalled(APATCH_MANAGER_PACKAGES)) {
-            found.add(RootBackend.APATCH)
+        MAGISK_MANAGER_PACKAGES.forEach { pkg ->
+            resolveInstalledManager(RootBackend.MAGISK, pkg)?.let(found::add)
         }
         return found
     }
 
-    private fun isAnyPackageInstalled(candidates: List<String>): Boolean {
-        return candidates.any { pkg ->
-            runCatching { getApplicationInfoCompat(pkg) }.isSuccess
-        }
+    private fun resolveInstalledManager(
+        backend: RootBackend,
+        packageName: String,
+    ): InstalledRootManager? {
+        val info = runCatching { getApplicationInfoCompat(packageName) }.getOrNull() ?: return null
+        val label = runCatching {
+            packageManager.getApplicationLabel(info).toString()
+        }.getOrNull()?.takeIf { it.isNotBlank() }
+            ?: defaultManagerLabel(packageName, backend)
+        return InstalledRootManager(
+            backend = backend,
+            packageName = packageName,
+            displayName = label,
+        )
+    }
+
+    private fun defaultManagerLabel(packageName: String, backend: RootBackend): String = when (packageName) {
+        "com.rifsxd.ksunext" -> "KernelSU Next"
+        "me.weishu.kernelsu" -> "KernelSU"
+        "com.sukisu.ultra", "com.shirkneko.sukisu" -> "SukiSU Ultra"
+        "me.bmax.apatch" -> "APatch"
+        "com.topjohnwu.magisk" -> "Magisk"
+        else -> backend.displayName
     }
 
     private fun getApplicationInfoCompat(pkgName: String): ApplicationInfo {
@@ -123,12 +148,13 @@ class AndroidAppMetadataResolver(
     }
 
     companion object {
-        val MAGISK_MANAGER_PACKAGES = listOf("com.topjohnwu.magisk")
         val KSU_MANAGER_PACKAGES = listOf(
-            "me.weishu.kernelsu",
             "com.rifsxd.ksunext",
+            "me.weishu.kernelsu",
             "com.sukisu.ultra",
+            "com.shirkneko.sukisu",
         )
         val APATCH_MANAGER_PACKAGES = listOf("me.bmax.apatch")
+        val MAGISK_MANAGER_PACKAGES = listOf("com.topjohnwu.magisk")
     }
 }

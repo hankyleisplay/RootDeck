@@ -8,15 +8,18 @@ import com.hankyleisplay.rootdeck.data.preferences.InMemorySettingsRepository
 import com.hankyleisplay.rootdeck.data.preferences.SharedPreferencesSettingsRepository
 import com.hankyleisplay.rootdeck.data.root.AndroidAppMetadataResolver
 import com.hankyleisplay.rootdeck.data.root.AndroidDeviceInfoProvider
+import com.hankyleisplay.rootdeck.data.root.AndroidRootManagerLauncher
 import com.hankyleisplay.rootdeck.data.root.AppMetadataResolver
 import com.hankyleisplay.rootdeck.data.root.DeviceInfoProvider
 import com.hankyleisplay.rootdeck.data.root.InstalledPackageInfo
+import com.hankyleisplay.rootdeck.data.root.InstalledRootManager
 import com.hankyleisplay.rootdeck.data.root.ProcessRootShell
 import com.hankyleisplay.rootdeck.data.root.RealModuleRepository
 import com.hankyleisplay.rootdeck.data.root.RealRootSystemRepository
 import com.hankyleisplay.rootdeck.data.root.RealSuperuserRepository
 import com.hankyleisplay.rootdeck.data.root.ResolvedAppMetadata
 import com.hankyleisplay.rootdeck.data.root.RootCommand
+import com.hankyleisplay.rootdeck.data.root.RootManagerLauncher
 import com.hankyleisplay.rootdeck.data.root.RootShell
 import com.hankyleisplay.rootdeck.data.root.ShellResult
 import com.hankyleisplay.rootdeck.data.root.SuProbeResult
@@ -24,10 +27,11 @@ import com.hankyleisplay.rootdeck.data.root.SwitchableModuleRepository
 import com.hankyleisplay.rootdeck.data.root.SwitchableRootSystemRepository
 import com.hankyleisplay.rootdeck.data.root.SwitchableSuperuserRepository
 import com.hankyleisplay.rootdeck.data.root.ZipStagingHelper
+import com.hankyleisplay.rootdeck.data.update.AppUpdater
+import com.hankyleisplay.rootdeck.data.update.GitHubAppUpdater
 import com.hankyleisplay.rootdeck.domain.model.AppSettings
 import com.hankyleisplay.rootdeck.domain.model.DeviceInfo
 import com.hankyleisplay.rootdeck.domain.model.RootAccessState
-import com.hankyleisplay.rootdeck.domain.model.RootBackend
 import com.hankyleisplay.rootdeck.domain.repository.ModuleRepository
 import com.hankyleisplay.rootdeck.domain.repository.RootSystemRepository
 import com.hankyleisplay.rootdeck.domain.repository.SettingsRepository
@@ -47,6 +51,8 @@ interface AppContainer {
     val superuserRepository: SuperuserRepository
     val settingsRepository: SettingsRepository
     val zipStagingHelper: ZipStagingHelper?
+    val rootManagerLauncher: RootManagerLauncher?
+    val appUpdater: AppUpdater?
 }
 
 class DefaultAppContainer(context: Context) : AppContainer {
@@ -54,6 +60,8 @@ class DefaultAppContainer(context: Context) : AppContainer {
 
     override val settingsRepository: SettingsRepository = SharedPreferencesSettingsRepository(context)
     override val zipStagingHelper: ZipStagingHelper = ZipStagingHelper(context)
+    override val rootManagerLauncher: RootManagerLauncher = AndroidRootManagerLauncher(context)
+    override val appUpdater: AppUpdater = GitHubAppUpdater(context)
 
     private val rootShell: RootShell = ProcessRootShell()
     private val deviceInfoProvider = AndroidDeviceInfoProvider()
@@ -106,6 +114,8 @@ class MockAppContainer(
     override val superuserRepository: SuperuserRepository = MockSuperuserRepository()
     override val settingsRepository: SettingsRepository = InMemorySettingsRepository(initialSettings)
     override val zipStagingHelper: ZipStagingHelper? = null
+    override val rootManagerLauncher: RootManagerLauncher? = null
+    override val appUpdater: AppUpdater? = null
 }
 
 /**
@@ -152,7 +162,7 @@ class NoRootPreviewContainer(
         override fun selfPackageName(): String = "com.hankyleisplay.rootdeck"
         override fun selfUid(): Int = 10400
         override fun getInstalledPackages(): List<InstalledPackageInfo> = emptyList()
-        override fun detectInstalledRootManagers(): Set<RootBackend> = emptySet()
+        override fun detectInstalledRootManagers(): List<InstalledRootManager> = emptyList()
     }
 
     override val rootSystemRepository: RootSystemRepository =
@@ -163,4 +173,6 @@ class NoRootPreviewContainer(
         RealSuperuserRepository(noRootShell, rootSystemRepository, resolver)
     override val settingsRepository: SettingsRepository = InMemorySettingsRepository(initialSettings)
     override val zipStagingHelper: ZipStagingHelper? = null
+    override val rootManagerLauncher: RootManagerLauncher? = null
+    override val appUpdater: AppUpdater? = null
 }

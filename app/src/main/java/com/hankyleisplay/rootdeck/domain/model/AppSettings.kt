@@ -17,4 +17,6 @@ data class AppSettings(
     val useMockMode: Boolean = false,
     val rootEverGranted: Boolean = false,
     val rootPreviouslyDenied: Boolean = false,
+    val autoCheckUpdates: Boolean = true,
+    val lastUpdateCheckEpochMs: Long = 0L,
 )
