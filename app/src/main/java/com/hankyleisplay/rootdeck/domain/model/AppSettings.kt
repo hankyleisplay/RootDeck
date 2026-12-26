@@ -15,4 +15,6 @@ data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.DARK,
     val language: AppLanguage = AppLanguage.ZH_TW,
     val useMockMode: Boolean = false,
+    val rootEverGranted: Boolean = false,
+    val rootPreviouslyDenied: Boolean = false,
 )

@@ -36,10 +36,20 @@ data class ModulesUiState(
     val showInstallZipNotice: Boolean = false,
     val installUiState: ModuleInstallUiState = ModuleInstallUiState.Idle,
     val rootAccessState: RootAccessState = RootAccessState.CHECKING,
+    val rootBackend: com.hankyleisplay.rootdeck.domain.model.RootBackend = com.hankyleisplay.rootdeck.domain.model.RootBackend.NONE,
 ) {
     val totalCount: Int get() = allModules.size
     val enabledCount: Int get() = allModules.count { it.isEnabled }
     val disabledCount: Int get() = allModules.count { !it.isEnabled }
+    val canInstallZip: Boolean
+        get() = rootAccessState == RootAccessState.MOCK || (
+            rootAccessState == RootAccessState.GRANTED &&
+                (
+                    rootBackend == com.hankyleisplay.rootdeck.domain.model.RootBackend.MAGISK ||
+                        rootBackend == com.hankyleisplay.rootdeck.domain.model.RootBackend.KERNEL_SU ||
+                        rootBackend == com.hankyleisplay.rootdeck.domain.model.RootBackend.APATCH
+                    )
+            )
 }
 
 sealed interface ModuleUiEvent {
@@ -96,6 +106,7 @@ class ModulesViewModel(
             showInstallZipNotice = dialog.showNotice,
             installUiState = dialog.installState,
             rootAccessState = status.accessState,
+            rootBackend = status.backend,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -104,6 +115,7 @@ class ModulesViewModel(
             allModules = moduleRepository.observeModules().value,
             filteredModules = moduleRepository.observeModules().value,
             rootAccessState = rootSystemRepository.observeRootStatus().value.accessState,
+            rootBackend = rootSystemRepository.observeRootStatus().value.backend,
         ),
     )
 

@@ -37,16 +37,33 @@ class SharedPreferencesSettingsRepository(
         settings.update { it.copy(useMockMode = enabled) }
     }
 
+    override suspend fun setRootGrantHistory(everGranted: Boolean, previouslyDenied: Boolean) {
+        prefs.edit()
+            .putBoolean(KEY_ROOT_EVER_GRANTED, everGranted)
+            .putBoolean(KEY_ROOT_PREVIOUSLY_DENIED, previouslyDenied)
+            .apply()
+        settings.update {
+            it.copy(
+                rootEverGranted = everGranted,
+                rootPreviouslyDenied = previouslyDenied,
+            )
+        }
+    }
+
     private fun readSettings(): AppSettings {
         val rawTheme = prefs.getString(KEY_THEME_MODE, ThemeMode.DARK.name)
         val rawLanguage = prefs.getString(KEY_LANGUAGE, AppLanguage.ZH_TW.name)
         val useMockMode = prefs.getBoolean(KEY_USE_MOCK_MODE, false)
+        val rootEverGranted = prefs.getBoolean(KEY_ROOT_EVER_GRANTED, false)
+        val rootPreviouslyDenied = prefs.getBoolean(KEY_ROOT_PREVIOUSLY_DENIED, false)
         val themeMode = ThemeMode.entries.firstOrNull { it.name == rawTheme } ?: ThemeMode.DARK
         val language = AppLanguage.entries.firstOrNull { it.name == rawLanguage } ?: AppLanguage.ZH_TW
         return AppSettings(
             themeMode = themeMode,
             language = language,
             useMockMode = useMockMode,
+            rootEverGranted = rootEverGranted,
+            rootPreviouslyDenied = rootPreviouslyDenied,
         )
     }
 
@@ -55,5 +72,7 @@ class SharedPreferencesSettingsRepository(
         const val KEY_THEME_MODE = "theme_mode"
         const val KEY_LANGUAGE = "language"
         const val KEY_USE_MOCK_MODE = "use_mock_mode"
+        const val KEY_ROOT_EVER_GRANTED = "root_ever_granted"
+        const val KEY_ROOT_PREVIOUSLY_DENIED = "root_previously_denied"
     }
 }

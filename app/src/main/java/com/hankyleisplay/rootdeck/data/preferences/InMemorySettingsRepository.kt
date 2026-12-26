@@ -28,4 +28,13 @@ class InMemorySettingsRepository(
     override suspend fun setUseMockMode(enabled: Boolean) {
         settings.update { it.copy(useMockMode = enabled) }
     }
+
+    override suspend fun setRootGrantHistory(everGranted: Boolean, previouslyDenied: Boolean) {
+        settings.update {
+            it.copy(
+                rootEverGranted = everGranted,
+                rootPreviouslyDenied = previouslyDenied,
+            )
+        }
+    }
 }

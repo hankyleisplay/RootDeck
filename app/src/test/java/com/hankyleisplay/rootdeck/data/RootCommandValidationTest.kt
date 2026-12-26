@@ -2,7 +2,9 @@ package com.hankyleisplay.rootdeck.data
 
 import com.hankyleisplay.rootdeck.data.root.RootCommand
 import com.hankyleisplay.rootdeck.data.root.RootCommandBuilder
+import com.hankyleisplay.rootdeck.data.root.RootShell
 import com.hankyleisplay.rootdeck.data.root.ValidModuleId
+import com.hankyleisplay.rootdeck.data.root.ValidPackageName
 import com.hankyleisplay.rootdeck.data.root.ValidStagedZipPath
 import com.hankyleisplay.rootdeck.domain.model.RootBackend
 import org.junit.Assert.assertEquals
@@ -30,6 +32,21 @@ class RootCommandValidationTest {
         assertNull(ValidModuleId.parse("mod name"))
         assertNull(ValidModuleId.parse("mod'quote"))
         assertNull(ValidModuleId.parse("a".repeat(129)))
+    }
+
+    @Test
+    fun validPackageNameAcceptsValidAndroidPackagesAndRejectsInjection() {
+        assertNotNull(ValidPackageName.parse("com.termux"))
+        assertNotNull(ValidPackageName.parse("com.hankyleisplay.rootdeck"))
+        assertNotNull(ValidPackageName.parse("io.github.vvb2060.magisk"))
+
+        assertNull(ValidPackageName.parse(""))
+        assertNull(ValidPackageName.parse("ab"))
+        assertNull(ValidPackageName.parse("singleword"))
+        assertNull(ValidPackageName.parse("com.bad;id"))
+        assertNull(ValidPackageName.parse("com.bad'quote"))
+        assertNull(ValidPackageName.parse("com..double"))
+        assertNull(ValidPackageName.parse("1com.digit"))
     }
 
     @Test
@@ -68,6 +85,31 @@ class RootCommandValidationTest {
             RootCommandBuilder.buildScript(RootCommand.InstallModuleZip(RootBackend.KERNEL_SU, zip))
                 .contains("ksud module install '${zip.value}'"),
         )
+        assertTrue(
+            RootCommandBuilder.buildScript(RootCommand.InstallModuleZip(RootBackend.INDETERMINATE, zip))
+                .contains("exit 126"),
+        )
+
+        val pkg = ValidPackageName.parse("com.hankyleisplay.rootdeck")!!
+        val probeScript = RootCommandBuilder.buildScript(RootCommand.ProbeActiveBackend(10333, pkg))
+        assertTrue(probeScript.contains("su -v"))
+        assertTrue(probeScript.contains("ksud"))
+        assertTrue(probeScript.contains("profile get 'com.hankyleisplay.rootdeck'"))
+        assertFalse(probeScript.contains("profile list"))
+        assertFalse(probeScript.contains("allowlist list"))
+
+        val ksuGet = RootCommandBuilder.buildScript(RootCommand.KsuProfileGet(pkg))
+        assertTrue(ksuGet.contains("profile get 'com.hankyleisplay.rootdeck'"))
+        assertFalse(ksuGet.contains("profile list"))
+
+        val ksuBatch = RootCommandBuilder.buildScript(
+            RootCommand.KsuProfileGetBatch(listOf(pkg, ValidPackageName.parse("com.termux")!!)),
+        )
+        assertTrue(ksuBatch.contains("'com.hankyleisplay.rootdeck' 'com.termux'"))
+        assertTrue(ksuBatch.contains(RootCommandBuilder.KSU_PROF_START))
+        assertFalse(ksuBatch.contains("allowlist list"))
+
+        assertEquals(60_000L, RootShell.REQUEST_ROOT_TIMEOUT_MS)
         assertEquals("setprop ctl.restart zygote", RootCommandBuilder.buildScript(RootCommand.SoftReboot))
         assertEquals("reboot", RootCommandBuilder.buildScript(RootCommand.Reboot))
         assertEquals("reboot recovery", RootCommandBuilder.buildScript(RootCommand.RebootRecovery))

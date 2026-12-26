@@ -63,6 +63,11 @@ class SwitchableRootSystemRepository(
 
     override fun observeSystemIntegrity(): StateFlow<SystemIntegrity> = systemIntegrity
 
+    override suspend fun preCheckStartup(everGranted: Boolean, previouslyDenied: Boolean): RootStatus =
+        active().preCheckStartup(everGranted, previouslyDenied)
+
+    override suspend fun requestRootAccess(): RootStatus = active().requestRootAccess()
+
     override suspend fun refreshStatus(): RootStatus = active().refreshStatus()
 
     override suspend fun executeQuickAction(action: QuickActionType): QuickActionResult =

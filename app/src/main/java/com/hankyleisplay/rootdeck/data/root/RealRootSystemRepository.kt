@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.asStateFlow
 class RealRootSystemRepository(
     private val rootShell: RootShell,
     private val deviceInfoProvider: DeviceInfoProvider,
+    private val appMetadataResolver: AppMetadataResolver,
     private val clockEpochMs: () -> Long = { System.currentTimeMillis() },
 ) : RootSystemRepository {
 
@@ -26,7 +27,7 @@ class RealRootSystemRepository(
             suVersion = "—",
             workingMode = "—",
             lastCheckedEpochMs = clockEpochMs(),
-            accessState = RootAccessState.CHECKING,
+            accessState = RootAccessState.NEEDS_REQUEST,
         ),
     )
 
@@ -50,12 +51,13 @@ class RealRootSystemRepository(
 
     override fun observeSystemIntegrity(): StateFlow<SystemIntegrity> = systemIntegrity.asStateFlow()
 
-    override suspend fun refreshStatus(): RootStatus {
+    override suspend fun preCheckStartup(everGranted: Boolean, previouslyDenied: Boolean): RootStatus {
         val now = clockEpochMs()
-        deviceInfo.value = deviceInfoProvider.readDeviceInfo(selinuxMode = deviceInfo.value.selinuxMode)
+        deviceInfo.value = deviceInfoProvider.readDeviceInfo(selinuxMode = "Unknown")
+        val managers = appMetadataResolver.detectInstalledRootManagers()
+        val managerHint = pickPrimaryManagerHint(managers)
 
-        val probe = rootShell.probeSuAvailability()
-        if (probe.accessState != RootAccessState.GRANTED) {
+        if (previouslyDenied) {
             val status = RootStatus(
                 isRooted = false,
                 backend = RootBackend.NONE,
@@ -63,12 +65,101 @@ class RealRootSystemRepository(
                 suVersion = "—",
                 workingMode = "—",
                 lastCheckedEpochMs = now,
-                accessState = probe.accessState,
-                errorMessage = if (probe.accessState == RootAccessState.DENIED) {
-                    probe.result.bestError
-                } else {
-                    probe.result.errorMessage
+                accessState = RootAccessState.DENIED,
+                detectedManagerHint = managerHint,
+            )
+            rootStatus.value = status
+            return status
+        }
+
+        if (everGranted) {
+            return refreshStatus()
+        }
+
+        // First launch: do NOT blindly fire `su -c id` without user intent.
+        // If no `su` binary is visible and KernelSU / APatch Manager is installed (without Magisk),
+        // guide the user directly to the manager because those backends typically hide `su` from
+        // unauthorized apps instead of showing a popup dialog.
+        val suVisible = rootShell.hasVisibleSuBinary()
+        val initialState = if (!suVisible &&
+            RootBackend.MAGISK !in managers &&
+            (RootBackend.KERNEL_SU in managers || RootBackend.APATCH in managers)
+        ) {
+            RootAccessState.MANAGER_GRANT_REQUIRED
+        } else {
+            RootAccessState.NEEDS_REQUEST
+        }
+
+        val status = RootStatus(
+            isRooted = false,
+            backend = RootBackend.NONE,
+            backendVersion = "—",
+            suVersion = "—",
+            workingMode = "—",
+            lastCheckedEpochMs = now,
+            accessState = initialState,
+            detectedManagerHint = managerHint,
+        )
+        rootStatus.value = status
+        return status
+    }
+
+    override suspend fun requestRootAccess(): RootStatus {
+        val now = clockEpochMs()
+        val managers = appMetadataResolver.detectInstalledRootManagers()
+        val managerHint = pickPrimaryManagerHint(managers)
+
+        rootStatus.value = rootStatus.value.copy(
+            accessState = RootAccessState.REQUESTING,
+            lastCheckedEpochMs = now,
+            errorMessage = null,
+            detectedManagerHint = managerHint,
+        )
+
+        val probe = rootShell.requestRootAccess(timeoutMs = RootShell.REQUEST_ROOT_TIMEOUT_MS)
+        return finalizeProbe(probe = probe, managers = managers, now = clockEpochMs())
+    }
+
+    override suspend fun refreshStatus(): RootStatus {
+        val now = clockEpochMs()
+        val managers = appMetadataResolver.detectInstalledRootManagers()
+        deviceInfo.value = deviceInfoProvider.readDeviceInfo(selinuxMode = deviceInfo.value.selinuxMode)
+
+        val probe = rootShell.probeSuAvailability()
+        return finalizeProbe(probe = probe, managers = managers, now = now)
+    }
+
+    private suspend fun finalizeProbe(
+        probe: SuProbeResult,
+        managers: Set<RootBackend>,
+        now: Long,
+    ): RootStatus {
+        val managerHint = pickPrimaryManagerHint(managers)
+        if (probe.accessState != RootAccessState.GRANTED) {
+            val resolvedState = when {
+                probe.accessState == RootAccessState.NO_ROOT &&
+                    RootBackend.MAGISK !in managers &&
+                    (RootBackend.KERNEL_SU in managers || RootBackend.APATCH in managers) ->
+                    RootAccessState.MANAGER_GRANT_REQUIRED
+                else -> probe.accessState
+            }
+            val status = RootStatus(
+                isRooted = false,
+                backend = RootBackend.NONE,
+                backendVersion = "—",
+                suVersion = "—",
+                workingMode = "—",
+                lastCheckedEpochMs = now,
+                accessState = resolvedState,
+                errorMessage = when (resolvedState) {
+                    RootAccessState.DENIED -> probe.result.bestError
+                    RootAccessState.TIMED_OUT -> probe.result.bestError
+                    RootAccessState.NO_ROOT -> probe.result.errorMessage
+                    RootAccessState.MANAGER_GRANT_REQUIRED -> null
+                    else -> probe.result.errorMessage
                 },
+                detectedManagerHint = managerHint,
+                diagnostics = probe.result.stderr.takeIf { it.isNotBlank() } ?: probe.result.errorMessage,
             )
             rootStatus.value = status
             deviceInfo.value = deviceInfoProvider.readDeviceInfo(selinuxMode = "Unknown")
@@ -84,7 +175,7 @@ class RealRootSystemRepository(
             return status
         }
 
-        val (backend, version, workingMode, suVersion) = detectBackend(probe.result.stdout)
+        val detection = detectActiveBackend()
         val enforceRes = rootShell.execute(RootCommand.GetEnforce)
         val selinuxMode = enforceRes.stdout.lineSequence().firstOrNull()?.trim()
             ?.takeIf { it.isNotBlank() } ?: "Unknown"
@@ -102,13 +193,15 @@ class RealRootSystemRepository(
 
         val status = RootStatus(
             isRooted = true,
-            backend = backend,
-            backendVersion = version,
-            suVersion = suVersion,
-            workingMode = workingMode,
+            backend = detection.backend,
+            backendVersion = detection.version,
+            suVersion = detection.suVersion,
+            workingMode = detection.workingMode,
             lastCheckedEpochMs = now,
             accessState = RootAccessState.GRANTED,
             errorMessage = null,
+            detectedManagerHint = managerHint,
+            diagnostics = detection.diagnostics,
         )
         rootStatus.value = status
         deviceInfo.value = deviceInfoProvider.readDeviceInfo(selinuxMode = selinuxMode)
@@ -122,6 +215,29 @@ class RealRootSystemRepository(
             playIntegrityChecked = false,
         )
         return status
+    }
+
+    private suspend fun detectActiveBackend(): BackendDetectionResult {
+        val selfPkg = ValidPackageName.parse(appMetadataResolver.selfPackageName())
+            ?: ValidPackageName.parse("com.hankyleisplay.rootdeck")!!
+        val selfUid = appMetadataResolver.selfUid().coerceAtLeast(0)
+        val probeRes = rootShell.execute(
+            RootCommand.ProbeActiveBackend(
+                selfUid = selfUid,
+                selfPackage = selfPkg,
+            ),
+        )
+        if (!probeRes.isSuccess && probeRes.stdout.isBlank()) {
+            return BackendDetectionResult(
+                backend = RootBackend.INDETERMINATE,
+                version = "—",
+                workingMode = "無法判定",
+                suVersion = "unknown",
+                diagnostics = "Active backend probe failed: ${probeRes.bestError}",
+            )
+        }
+        val evidence = RootBackendDetector.parseProbeOutput(probeRes.stdout)
+        return RootBackendDetector.detect(evidence)
     }
 
     override suspend fun executeQuickAction(action: QuickActionType): QuickActionResult {
@@ -151,58 +267,10 @@ class RealRootSystemRepository(
         )
     }
 
-    private data class BackendInfo(
-        val backend: RootBackend,
-        val version: String,
-        val workingMode: String,
-        val suVersion: String,
-    )
-
-    private suspend fun detectBackend(idStdout: String): BackendInfo {
-        val ksuRes = rootShell.execute(RootCommand.DetectKsuVersion)
-        if (ksuRes.isSuccess) {
-            val lines = ksuRes.stdout.lines().map { it.trim() }.filter { it.isNotBlank() }
-            val verLine = lines.firstOrNull { !it.startsWith("KSU_") } ?: "Detected"
-            return BackendInfo(
-                backend = RootBackend.KERNEL_SU,
-                version = verLine,
-                workingMode = if (ksuRes.stdout.contains("KSU_BIN")) "ksud CLI" else "/data/adb/ksu",
-                suVersion = verLine.substringBefore(" "),
-            )
-        }
-
-        val apatchRes = rootShell.execute(RootCommand.DetectApatchVersion)
-        if (apatchRes.isSuccess) {
-            val lines = apatchRes.stdout.lines().map { it.trim() }.filter { it.isNotBlank() }
-            val verLine = lines.firstOrNull { !it.startsWith("APATCH_") } ?: "Detected"
-            return BackendInfo(
-                backend = RootBackend.APATCH,
-                version = verLine,
-                workingMode = if (apatchRes.stdout.contains("APATCH_BIN")) "apd CLI" else "/data/adb/ap",
-                suVersion = verLine.substringBefore(" "),
-            )
-        }
-
-        val magiskRes = rootShell.execute(RootCommand.DetectMagiskVersion)
-        if (magiskRes.isSuccess) {
-            val lines = magiskRes.stdout.lines().map { it.trim() }.filter { it.isNotBlank() }
-            val verName = lines.getOrNull(0) ?: "Detected"
-            val verCode = lines.getOrNull(1)
-            val fullVersion = if (verCode != null) "$verName ($verCode)" else verName
-            return BackendInfo(
-                backend = RootBackend.MAGISK,
-                version = fullVersion,
-                workingMode = "Magisk su",
-                suVersion = verName,
-            )
-        }
-
-        val fallback = idStdout.trim().takeIf { it.isNotBlank() } ?: "uid=0"
-        return BackendInfo(
-            backend = RootBackend.OTHER,
-            version = "su",
-            workingMode = fallback.take(28),
-            suVersion = "su",
-        )
+    private fun pickPrimaryManagerHint(managers: Set<RootBackend>): RootBackend = when {
+        RootBackend.KERNEL_SU in managers -> RootBackend.KERNEL_SU
+        RootBackend.APATCH in managers -> RootBackend.APATCH
+        RootBackend.MAGISK in managers -> RootBackend.MAGISK
+        else -> RootBackend.NONE
     }
 }

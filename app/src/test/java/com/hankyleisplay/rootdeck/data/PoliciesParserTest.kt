@@ -1,10 +1,12 @@
 package com.hankyleisplay.rootdeck.data
 
-import com.hankyleisplay.rootdeck.data.root.KsuPoliciesParser
+import com.hankyleisplay.rootdeck.data.root.KsuProfileParser
 import com.hankyleisplay.rootdeck.data.root.MagiskPoliciesParser
+import com.hankyleisplay.rootdeck.data.root.RootCommandBuilder
 import com.hankyleisplay.rootdeck.domain.model.SuPolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -65,33 +67,62 @@ class PoliciesParserTest {
     }
 
     @Test
-    fun ksuParserHandlesJsonArrayAndTextLines() {
+    fun ksuProfileParserReadsTopLevelFieldsAndIgnoresNestedObjects() {
         val json = """
-            [
-              {"uid": 10241, "key": "com.termux", "allow_su": true},
-              {"uid": 10302, "package": "com.example.denied", "allow_su": false}
-            ]
+            {
+              "key": "com.termux",
+              "uid": 10241,
+              "stored": true,
+              "allow_su": true,
+              "root": {
+                "uid": 0,
+                "use_default": true,
+                "allow_su": false,
+                "key": "nested_should_be_ignored"
+              }
+            }
         """.trimIndent()
 
-        val fromJson = KsuPoliciesParser.parse(json)
-        assertEquals(2, fromJson.size)
-        assertEquals("com.termux", fromJson[0].packageName)
-        assertEquals(SuPolicy.ALLOW, fromJson[0].policy)
-        assertEquals(SuPolicy.DENY, fromJson[1].policy)
-
-        val text = """
-            # header comment
-            10241|com.termux|1
-            10302 com.example.denied deny
-        """.trimIndent()
-        val fromText = KsuPoliciesParser.parse(text)
-        assertEquals(2, fromText.size)
-        assertEquals(SuPolicy.ALLOW, fromText[0].policy)
-        assertEquals(SuPolicy.DENY, fromText[1].policy)
+        val record = KsuProfileParser.parseSingleProfileJson(json)
+        assertNotNull(record)
+        assertEquals("com.termux", record!!.packageName)
+        assertEquals(10241, record.uid)
+        assertTrue(record.stored)
+        assertTrue(record.allowSu)
     }
 
     @Test
-    fun ksuParserReturnsEmptyOnInvalidJson() {
-        assertTrue(KsuPoliciesParser.parse("[broken-json").isEmpty())
+    fun ksuProfileParserHandlesBatchOutputAndFiltersUnstoredDefaults() {
+        val batch = """
+            ${RootCommandBuilder.KSU_PROF_START}
+            PKG=com.termux
+            {"key":"com.termux","uid":10241,"stored":true,"allow_su":true}
+            ${RootCommandBuilder.KSU_PROF_END}
+            ${RootCommandBuilder.KSU_PROF_START}
+            PKG=com.example.denied
+            {"key":"com.example.denied","uid":10302,"stored":true,"allow_su":false}
+            ${RootCommandBuilder.KSU_PROF_END}
+            ${RootCommandBuilder.KSU_PROF_START}
+            PKG=com.example.default
+            {"key":"com.example.default","uid":10399,"stored":false,"allow_su":false}
+            ${RootCommandBuilder.KSU_PROF_END}
+        """.trimIndent()
+
+        val records = KsuProfileParser.parseBatchOutput(batch)
+        assertEquals(3, records.size)
+
+        val entries = KsuProfileParser.toPolicyEntries(records)
+        assertEquals(2, entries.size)
+        assertEquals("com.termux", entries[0].packageName)
+        assertEquals(SuPolicy.ALLOW, entries[0].policy)
+        assertEquals("com.example.denied", entries[1].packageName)
+        assertEquals(SuPolicy.DENY, entries[1].policy)
+    }
+
+    @Test
+    fun ksuProfileParserReturnsNullOnInvalidJson() {
+        assertNull(KsuProfileParser.parseSingleProfileJson("{broken-json"))
+        assertNull(KsuProfileParser.parseSingleProfileJson("unrecognized subcommand 'list'"))
+        assertTrue(KsuProfileParser.parseBatchOutput("no markers here").isEmpty())
     }
 }

@@ -108,15 +108,27 @@ jobs:
         shell: bash
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+          set -euo pipefail
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            for VAR in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+              if [ -z "${!VAR:-}" ]; then
+                echo "::error::Missing required GitHub secret '$VAR' for tagged release build. Refusing to sign with debug fallback." >&2
+                exit 1
+              fi
+            done
+          fi
+          if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
             KEYSTORE="$RUNNER_TEMP/rootdeck-release.keystore"
-            echo "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$KEYSTORE"
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$KEYSTORE"
             chmod 600 "$KEYSTORE"
             echo "ANDROID_KEYSTORE_PATH=$KEYSTORE" >> "$GITHUB_ENV"
-            echo "Using configured release keystore."
+            echo "Official release keystore decoded successfully."
           else
-            echo "::warning::ANDROID_KEYSTORE_BASE64 is not set; Gradle will sign release APK with debug fallback keystore."
+            echo "::warning::ANDROID_KEYSTORE_BASE64 is not set; Gradle will sign dispatch APK with debug fallback keystore."
           fi
 
       - name: Assemble Release APK
@@ -132,14 +144,19 @@ jobs:
           set -euo pipefail
           VERSION="${GITHUB_REF_NAME}"
           if [[ "$VERSION" != v* ]]; then
-            VERSION="v0.2.0-dispatch"
+            VERSION="v0.2.1-dispatch"
           fi
           mkdir -p release-output
           APK_SRC="app/build/outputs/apk/release/app-release.apk"
           APK_OUT="release-output/RootDeck-${VERSION}.apk"
           cp -f "$APK_SRC" "$APK_OUT"
           "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -v 4 "$APK_OUT" | tail -n 5
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK_OUT"
+          CERT_OUTPUT="$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK_OUT")"
+          echo "$CERT_OUTPUT"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]] && echo "$CERT_OUTPUT" | grep -q "CN=Android Debug"; then
+            echo "::error::Tagged release APK is signed with Android Debug certificate! Aborting release." >&2
+            exit 1
+          fi
           (cd release-output && sha256sum "RootDeck-${VERSION}.apk" > SHA256SUMS.txt)
           cat release-output/SHA256SUMS.txt
 

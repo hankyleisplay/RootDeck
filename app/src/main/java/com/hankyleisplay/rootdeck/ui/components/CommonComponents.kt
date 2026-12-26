@@ -1,5 +1,6 @@
 package com.hankyleisplay.rootdeck.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -7,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,14 +19,20 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.GppBad
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -35,6 +43,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,7 +56,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.hankyleisplay.rootdeck.domain.model.RootAccessState
+import com.hankyleisplay.rootdeck.domain.model.RootBackend
 import com.hankyleisplay.rootdeck.ui.i18n.LocalAppStrings
+import com.hankyleisplay.rootdeck.ui.theme.MonospaceTextStyle
 import com.hankyleisplay.rootdeck.ui.theme.RootDeckThemeDefaults
 
 @Composable
@@ -217,6 +231,51 @@ fun NoticeBanner(
     }
 }
 
+@Composable
+fun ExpandableDiagnosticsSection(
+    diagnostics: String,
+    modifier: Modifier = Modifier,
+) {
+    val strings = LocalAppStrings.current
+    var expanded by rememberSaveable(diagnostics) { mutableStateOf(false) }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        TextButton(
+            onClick = { expanded = !expanded },
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+        ) {
+            Icon(
+                imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = if (expanded) strings.hideDiagnostics else strings.showDiagnostics,
+                style = MaterialTheme.typography.labelLarge,
+            )
+        }
+        AnimatedVisibility(visible = expanded) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                border = BorderStroke(1.dp, RootDeckThemeDefaults.colors.cardBorder),
+            ) {
+                Text(
+                    text = diagnostics,
+                    style = MonospaceTextStyle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(12.dp),
+                )
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun NoRootDegradationCard(
@@ -225,20 +284,75 @@ fun NoRootDegradationCard(
     onRetry: () -> Unit,
     onSwitchToMock: () -> Unit,
     modifier: Modifier = Modifier,
+    detectedManagerHint: RootBackend = RootBackend.NONE,
+    onRequestRoot: () -> Unit = onRetry,
 ) {
     val strings = LocalAppStrings.current
     val ext = RootDeckThemeDefaults.colors
+
+    val isNeedsRequest = accessState == RootAccessState.NEEDS_REQUEST
+    val isRequesting = accessState == RootAccessState.REQUESTING
+    val isTimedOut = accessState == RootAccessState.TIMED_OUT
     val isDenied = accessState == RootAccessState.DENIED
+    val isManagerGrant = accessState == RootAccessState.MANAGER_GRANT_REQUIRED
     val isChecking = accessState == RootAccessState.CHECKING
+    val isBusy = isRequesting || isChecking
+
+    val managerName = if (detectedManagerHint != RootBackend.NONE) {
+        detectedManagerHint.displayName
+    } else {
+        "KernelSU / APatch"
+    }
+
     val accent = when {
-        isChecking -> MaterialTheme.colorScheme.primary
-        isDenied -> ext.warning
+        isNeedsRequest || isRequesting || isChecking -> MaterialTheme.colorScheme.primary
+        isDenied || isTimedOut || isManagerGrant -> ext.warning
         else -> MaterialTheme.colorScheme.error
     }
     val container = when {
-        isChecking -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-        isDenied -> ext.warningContainer.copy(alpha = 0.5f)
+        isNeedsRequest || isRequesting || isChecking -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+        isDenied || isTimedOut || isManagerGrant -> ext.warningContainer.copy(alpha = 0.5f)
         else -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.4f)
+    }
+    val icon = when {
+        isNeedsRequest -> Icons.Rounded.Key
+        isRequesting || isChecking -> Icons.Rounded.Shield
+        isTimedOut -> Icons.Rounded.Schedule
+        isManagerGrant -> Icons.Rounded.AdminPanelSettings
+        else -> Icons.Rounded.GppBad
+    }
+    val title = when {
+        isNeedsRequest -> strings.needsRequestTitle
+        isRequesting -> strings.requestingTitle
+        isTimedOut -> strings.timedOutTitle
+        isDenied -> strings.deniedTitle
+        isManagerGrant -> strings.managerGrantTitle
+        isChecking -> strings.checkingTitle
+        else -> strings.noRootTitle
+    }
+    val description = when {
+        isNeedsRequest -> strings.needsRequestDescription
+        isRequesting -> strings.requestingDescription
+        isTimedOut -> strings.timedOutDescription
+        isDenied -> strings.deniedDescription
+        isManagerGrant -> strings.managerGrantDescription(managerName)
+        isChecking -> strings.checkingDescription
+        else -> strings.noRootDescription
+    }
+    val primaryButtonLabel = when {
+        isNeedsRequest -> strings.requestRootButton
+        isRequesting -> strings.requestingTitle
+        isTimedOut || isDenied -> strings.retryRequestRootButton
+        isManagerGrant -> strings.managerGrantRetryButton
+        else -> strings.retryDetectButton
+    }
+    val primaryAction: () -> Unit = when {
+        isNeedsRequest || isTimedOut || isDenied -> onRequestRoot
+        else -> onRetry
+    }
+    val primaryIcon = when {
+        isNeedsRequest || isTimedOut || isDenied -> Icons.Rounded.Key
+        else -> Icons.Rounded.Refresh
     }
 
     DeckCard(
@@ -261,7 +375,7 @@ fun NoRootDegradationCard(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = if (isChecking) Icons.Rounded.Shield else Icons.Rounded.GppBad,
+                        imageVector = icon,
                         contentDescription = null,
                         tint = accent,
                         modifier = Modifier.size(24.dp),
@@ -269,16 +383,12 @@ fun NoRootDegradationCard(
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = when {
-                            isChecking -> strings.checkingTitle
-                            isDenied -> strings.deniedTitle
-                            else -> strings.noRootTitle
-                        },
+                        text = title,
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                         fontWeight = FontWeight.Bold,
                     )
-                    if (!errorMessage.isNullOrBlank() && !isChecking) {
+                    if (!errorMessage.isNullOrBlank() && !isBusy && !isNeedsRequest) {
                         Text(
                             text = errorMessage,
                             style = MaterialTheme.typography.labelSmall,
@@ -291,11 +401,7 @@ fun NoRootDegradationCard(
             }
 
             Text(
-                text = when {
-                    isChecking -> strings.checkingDescription
-                    isDenied -> strings.deniedDescription
-                    else -> strings.noRootDescription
-                },
+                text = description,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -328,18 +434,26 @@ fun NoRootDegradationCard(
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
-                    onClick = onRetry,
-                    enabled = !isChecking,
+                    onClick = primaryAction,
+                    enabled = !isBusy,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Refresh,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
+                    if (isBusy) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        Icon(
+                            imageVector = primaryIcon,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text(strings.retryDetectButton)
+                    Text(primaryButtonLabel)
                 }
                 FilledTonalButton(
                     onClick = onSwitchToMock,

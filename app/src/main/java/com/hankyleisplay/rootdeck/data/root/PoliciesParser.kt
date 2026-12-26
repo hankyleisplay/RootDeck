@@ -11,6 +11,13 @@ data class RawPolicyEntry(
     val notification: Boolean = true,
 )
 
+data class KsuProfileRecord(
+    val packageName: String,
+    val uid: Int?,
+    val stored: Boolean,
+    val allowSu: Boolean,
+)
+
 object MagiskPoliciesParser {
 
     /**
@@ -96,88 +103,164 @@ object MagiskPoliciesParser {
     }
 }
 
-object KsuPoliciesParser {
+/**
+ * Pure-Kotlin parser matching KernelSU-Next `userspace/ksud/src/profile.rs` `AppProfile` JSON schema:
+ * ```json
+ * {
+ *   "key": "com.termux",
+ *   "uid": 10241,
+ *   "stored": true,
+ *   "allow_su": true,
+ *   "root": { ... }
+ * }
+ * ```
+ * KernelSU-Next has NO `ksud profile list` or `ksud allowlist list` command; we query installed
+ * packages via `ksud profile get <package>` and parse each response here.
+ */
+object KsuProfileParser {
+
+    private val STRING_FIELD_REGEX = Regex("\"([A-Za-z0-9_]+)\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"")
+    private val PRIMITIVE_FIELD_REGEX = Regex("\"([A-Za-z0-9_]+)\"\\s*:\\s*(true|false|-?\\d+|null)")
+
+    fun parseSingleProfileJson(
+        rawJson: String,
+        fallbackPackage: String? = null,
+    ): KsuProfileRecord? {
+        val trimmed = rawJson.trim()
+        val startIdx = trimmed.indexOf('{')
+        val endIdx = trimmed.lastIndexOf('}')
+        if (startIdx < 0 || endIdx <= startIdx) return null
+
+        // Extract top-level fields only (ignore nested `root` / `non_root` objects).
+        val objectText = trimmed.substring(startIdx, endIdx + 1)
+        val topLevel = extractTopLevelFields(objectText)
+        if (!topLevel.containsKey("allow_su")) return null
+
+        val key = topLevel["key"]?.takeIf { it.isNotBlank() }
+            ?: fallbackPackage?.takeIf { it.isNotBlank() }
+            ?: return null
+        val uid = topLevel["uid"]?.toIntOrNull()?.takeIf { it >= 0 }
+        val stored = topLevel["stored"]?.equals("true", ignoreCase = true) ?: false
+        val allowSu = topLevel["allow_su"].equals("true", ignoreCase = true)
+
+        return KsuProfileRecord(
+            packageName = key,
+            uid = uid,
+            stored = stored,
+            allowSu = allowSu,
+        )
+    }
+
+    fun parseBatchOutput(stdout: String): List<KsuProfileRecord> {
+        val records = mutableListOf<KsuProfileRecord>()
+        val lines = stdout.lineSequence().map { it.trimEnd('\r') }.toList()
+        var index = 0
+
+        while (index < lines.size) {
+            if (lines[index].trim() != RootCommandBuilder.KSU_PROF_START) {
+                index++
+                continue
+            }
+            index++
+            var pkg: String? = null
+            val jsonLines = mutableListOf<String>()
+
+            while (index < lines.size && lines[index].trim() != RootCommandBuilder.KSU_PROF_END) {
+                val line = lines[index]
+                if (pkg == null && line.startsWith("PKG=")) {
+                    pkg = line.removePrefix("PKG=").trim().takeIf { it.isNotBlank() }
+                } else {
+                    jsonLines.add(line)
+                }
+                index++
+            }
+            index++
+
+            val parsed = parseSingleProfileJson(jsonLines.joinToString("\n"), fallbackPackage = pkg)
+            if (parsed != null) {
+                records.add(parsed)
+            }
+        }
+
+        return records
+    }
 
     /**
-     * Parses KernelSU allowlist/profile output if the installed `ksud` exposes a list command.
-     * Supports JSON arrays (`[{"key":"com.termux","uid":10241,"allow_su":true}]`) or
-     * delimited lines (`10241|com.termux|1` or `10241 com.termux allow`).
-     * Uses a pure-Kotlin parser so it runs identically on Android and JVM unit tests.
+     * Converts KernelSU profile records into policy entries.
+     * - `allow_su = true` -> ALLOW
+     * - `stored = true` && `allow_su = false` -> DENY (explicitly configured non-root profile)
+     * - `stored = false` && `allow_su = false` -> skipped (kernel fallback default, never granted/denied)
      */
-    fun parse(stdout: String): List<RawPolicyEntry> {
-        val trimmed = stdout.trim()
-        if (trimmed.isEmpty()) return emptyList()
-        if (trimmed.startsWith("[")) {
-            return parseJsonArray(trimmed)
-        }
-        return parseTextLines(trimmed)
-    }
-
-    private fun parseJsonArray(raw: String): List<RawPolicyEntry> {
-        if (!raw.endsWith("]")) return emptyList()
-        val entries = mutableListOf<RawPolicyEntry>()
-        val objectRegex = Regex("\\{([^{}]*)\\}")
-        val fieldRegex = Regex("\"([A-Za-z0-9_]+)\"\\s*:\\s*(\"((?:\\\\.|[^\"\\\\])*)\"|true|false|-?\\d+|null)")
-
-        val matches = objectRegex.findAll(raw).toList()
-        if (matches.isEmpty() && raw.removeSurrounding("[", "]").isNotBlank()) {
-            return emptyList()
-        }
-
-        matches.forEach { match ->
-            val fields = mutableMapOf<String, String>()
-            fieldRegex.findAll(match.groupValues[1]).forEach { fm ->
-                val key = fm.groupValues[1]
-                val rawVal = fm.groupValues[2]
-                val unquoted = if (rawVal.startsWith("\"")) fm.groupValues[3] else rawVal
-                fields[key] = unquoted
-            }
-            val uid = fields["uid"]?.toIntOrNull()
-                ?: fields["current_uid"]?.toIntOrNull()
-                ?: return@forEach
-            if (uid < 0) return@forEach
-            val pkg = fields["package"]?.takeIf { it.isNotBlank() }
-                ?: fields["key"]?.takeIf { it.isNotBlank() }
-            val allow = when {
-                fields.containsKey("allow_su") -> fields["allow_su"].equals("true", ignoreCase = true)
-                fields.containsKey("allow") -> fields["allow"].equals("true", ignoreCase = true)
-                else -> (fields["policy"]?.toIntOrNull() ?: 1) >= 2
-            }
-            entries.add(
+    fun toPolicyEntries(records: List<KsuProfileRecord>): List<RawPolicyEntry> {
+        return records
+            .filter { it.allowSu || it.stored }
+            .mapNotNull { record ->
+                val uid = record.uid ?: return@mapNotNull null
                 RawPolicyEntry(
                     uid = uid,
-                    packageName = pkg,
-                    policy = if (allow) SuPolicy.ALLOW else SuPolicy.DENY,
-                ),
-            )
-        }
-        return entries.sortedBy { it.uid }
+                    packageName = record.packageName,
+                    policy = if (record.allowSu) SuPolicy.ALLOW else SuPolicy.DENY,
+                )
+            }
+            .sortedBy { it.uid }
     }
 
-    private fun parseTextLines(raw: String): List<RawPolicyEntry> {
-        val entries = mutableListOf<RawPolicyEntry>()
-        raw.lineSequence().forEach { originalLine ->
-            val line = originalLine.trim()
-            if (line.isEmpty() || line.startsWith("#")) return@forEach
-            val parts = if (line.contains('|')) {
-                line.split('|').map { it.trim() }
-            } else {
-                line.split(Regex("\\s+"))
+    private fun extractTopLevelFields(objectText: String): Map<String, String> {
+        val sb = StringBuilder()
+        var depth = 0
+        var inString = false
+        var escaped = false
+
+        for (ch in objectText) {
+            if (escaped) {
+                if (depth == 1) sb.append(ch)
+                escaped = false
+                continue
             }
-            if (parts.size < 2) return@forEach
-            val uid = parts[0].toIntOrNull() ?: return@forEach
-            if (uid < 0) return@forEach
-            val pkg = parts[1].takeIf { it.contains('.') }
-            val allowToken = parts.getOrNull(2)?.lowercase() ?: "allow"
-            val allow = allowToken == "1" || allowToken == "true" || allowToken == "allow" || allowToken == "2"
-            entries.add(
-                RawPolicyEntry(
-                    uid = uid,
-                    packageName = pkg,
-                    policy = if (allow) SuPolicy.ALLOW else SuPolicy.DENY,
-                ),
-            )
+            if (ch == '\\' && inString) {
+                if (depth == 1) sb.append(ch)
+                escaped = true
+                continue
+            }
+            if (ch == '"') {
+                inString = !inString
+                if (depth == 1) sb.append(ch)
+                continue
+            }
+            if (!inString) {
+                when (ch) {
+                    '{' -> {
+                        depth++
+                        continue
+                    }
+                    '}' -> {
+                        depth--
+                        continue
+                    }
+                    '[' -> {
+                        depth++
+                        continue
+                    }
+                    ']' -> {
+                        depth--
+                        continue
+                    }
+                }
+            }
+            if (depth == 1) sb.append(ch)
         }
-        return entries.sortedBy { it.uid }
+
+        val topLevelText = sb.toString()
+        val result = mutableMapOf<String, String>()
+        STRING_FIELD_REGEX.findAll(topLevelText).forEach { m ->
+            result[m.groupValues[1]] = m.groupValues[2]
+        }
+        PRIMITIVE_FIELD_REGEX.findAll(topLevelText).forEach { m ->
+            val key = m.groupValues[1]
+            if (!result.containsKey(key)) {
+                result[key] = m.groupValues[2]
+            }
+        }
+        return result
     }
 }

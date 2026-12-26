@@ -68,11 +68,13 @@ import androidx.compose.ui.unit.dp
 import com.hankyleisplay.rootdeck.domain.model.ModuleFilter
 import com.hankyleisplay.rootdeck.domain.model.ModuleIconType
 import com.hankyleisplay.rootdeck.domain.model.RootAccessState
+import com.hankyleisplay.rootdeck.domain.model.RootBackend
 import com.hankyleisplay.rootdeck.domain.model.RootModule
 import com.hankyleisplay.rootdeck.domain.model.formatByteSize
 import com.hankyleisplay.rootdeck.ui.components.DeckCard
 import com.hankyleisplay.rootdeck.ui.components.DeckSearchField
 import com.hankyleisplay.rootdeck.ui.components.NoRootDegradationCard
+import com.hankyleisplay.rootdeck.ui.components.NoticeBanner
 import com.hankyleisplay.rootdeck.ui.components.StatusPill
 import com.hankyleisplay.rootdeck.ui.i18n.LocalAppStrings
 import com.hankyleisplay.rootdeck.ui.state.ModuleInstallUiState
@@ -99,6 +101,8 @@ fun ModulesScreen(
     onRetryRoot: () -> Unit,
     onSwitchToMockMode: () -> Unit,
     modifier: Modifier = Modifier,
+    onRequestRoot: () -> Unit = onRetryRoot,
+    detectedManagerHint: RootBackend = RootBackend.NONE,
 ) {
     val strings = LocalAppStrings.current
     val hasActiveRoot = uiState.rootAccessState == RootAccessState.GRANTED ||
@@ -119,12 +123,17 @@ fun ModulesScreen(
             NoRootDegradationCard(
                 accessState = uiState.rootAccessState,
                 errorMessage = null,
+                detectedManagerHint = detectedManagerHint,
+                onRequestRoot = onRequestRoot,
                 onRetry = onRetryRoot,
                 onSwitchToMock = onSwitchToMockMode,
             )
         }
         return
     }
+
+    val isIndeterminateBackend = uiState.rootAccessState == RootAccessState.GRANTED &&
+        uiState.rootBackend == RootBackend.INDETERMINATE
 
     Column(modifier = modifier.fillMaxSize()) {
         Column(
@@ -152,6 +161,7 @@ fun ModulesScreen(
                 }
                 FilledTonalButton(
                     onClick = onInstallZipClick,
+                    enabled = uiState.canInstallZip,
                     shape = RoundedCornerShape(14.dp),
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                 ) {
@@ -166,6 +176,13 @@ fun ModulesScreen(
                         style = MaterialTheme.typography.labelLarge,
                     )
                 }
+            }
+
+            if (isIndeterminateBackend) {
+                NoticeBanner(
+                    text = strings.installZipDisabledIndeterminate,
+                    isError = false,
+                )
             }
 
             DeckSearchField(

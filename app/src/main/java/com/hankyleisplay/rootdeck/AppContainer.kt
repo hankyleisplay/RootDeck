@@ -8,10 +8,14 @@ import com.hankyleisplay.rootdeck.data.preferences.InMemorySettingsRepository
 import com.hankyleisplay.rootdeck.data.preferences.SharedPreferencesSettingsRepository
 import com.hankyleisplay.rootdeck.data.root.AndroidAppMetadataResolver
 import com.hankyleisplay.rootdeck.data.root.AndroidDeviceInfoProvider
+import com.hankyleisplay.rootdeck.data.root.AppMetadataResolver
+import com.hankyleisplay.rootdeck.data.root.DeviceInfoProvider
+import com.hankyleisplay.rootdeck.data.root.InstalledPackageInfo
 import com.hankyleisplay.rootdeck.data.root.ProcessRootShell
 import com.hankyleisplay.rootdeck.data.root.RealModuleRepository
 import com.hankyleisplay.rootdeck.data.root.RealRootSystemRepository
 import com.hankyleisplay.rootdeck.data.root.RealSuperuserRepository
+import com.hankyleisplay.rootdeck.data.root.ResolvedAppMetadata
 import com.hankyleisplay.rootdeck.data.root.RootCommand
 import com.hankyleisplay.rootdeck.data.root.RootShell
 import com.hankyleisplay.rootdeck.data.root.ShellResult
@@ -23,6 +27,7 @@ import com.hankyleisplay.rootdeck.data.root.ZipStagingHelper
 import com.hankyleisplay.rootdeck.domain.model.AppSettings
 import com.hankyleisplay.rootdeck.domain.model.DeviceInfo
 import com.hankyleisplay.rootdeck.domain.model.RootAccessState
+import com.hankyleisplay.rootdeck.domain.model.RootBackend
 import com.hankyleisplay.rootdeck.domain.repository.ModuleRepository
 import com.hankyleisplay.rootdeck.domain.repository.RootSystemRepository
 import com.hankyleisplay.rootdeck.domain.repository.SettingsRepository
@@ -33,8 +38,8 @@ import kotlinx.coroutines.SupervisorJob
 
 /**
  * Manual dependency container isolating repository implementations from ViewModels and UI.
- * In v0.2.0, DefaultAppContainer wires Real* repositories by default and supports instant
- * runtime switching to Mock showcase mode via Settings.
+ * DefaultAppContainer wires Real* repositories by default and supports instant runtime
+ * switching to Mock showcase mode via Settings.
  */
 interface AppContainer {
     val rootSystemRepository: RootSystemRepository
@@ -57,6 +62,7 @@ class DefaultAppContainer(context: Context) : AppContainer {
     private val realRootSystemRepository = RealRootSystemRepository(
         rootShell = rootShell,
         deviceInfoProvider = deviceInfoProvider,
+        appMetadataResolver = appMetadataResolver,
     )
     private val realModuleRepository = RealModuleRepository(
         rootShell = rootShell,
@@ -119,31 +125,42 @@ class NoRootPreviewContainer(
     ),
 ) : AppContainer {
     private val noRootShell = object : RootShell {
-        override suspend fun probeSuAvailability(): SuProbeResult = SuProbeResult(
+        override fun hasVisibleSuBinary(): Boolean = false
+
+        override suspend fun probeSuAvailability(timeoutMs: Long): SuProbeResult = SuProbeResult(
             accessState = RootAccessState.NO_ROOT,
             suBinaryFound = false,
             result = ShellResult(exitCode = -1, stdout = "", stderr = "", errorMessage = "找不到 su 執行檔"),
         )
 
+        override suspend fun requestRootAccess(timeoutMs: Long): SuProbeResult = probeSuAvailability(timeoutMs)
+
         override suspend fun execute(command: RootCommand): ShellResult =
             ShellResult(exitCode = -1, stdout = "", stderr = "", errorMessage = "找不到 su 執行檔")
     }
 
-    private val provider = object : com.hankyleisplay.rootdeck.data.root.DeviceInfoProvider {
+    private val provider = object : DeviceInfoProvider {
         override fun readDeviceInfo(selinuxMode: String): DeviceInfo = deviceInfo
     }
 
-    private val resolver = object : com.hankyleisplay.rootdeck.data.root.AppMetadataResolver {
-        override fun resolveForUid(uid: Int, fallbackPackage: String?) =
-            com.hankyleisplay.rootdeck.data.root.ResolvedAppMetadata(
-                packageName = fallbackPackage ?: "uid.$uid",
-                appName = "UID $uid",
-            )
+    private val resolver = object : AppMetadataResolver {
+        override fun resolveForUid(uid: Int, fallbackPackage: String?) = ResolvedAppMetadata(
+            packageName = fallbackPackage ?: "uid.$uid",
+            appName = "UID $uid",
+        )
+
+        override fun selfPackageName(): String = "com.hankyleisplay.rootdeck"
+        override fun selfUid(): Int = 10400
+        override fun getInstalledPackages(): List<InstalledPackageInfo> = emptyList()
+        override fun detectInstalledRootManagers(): Set<RootBackend> = emptySet()
     }
 
-    override val rootSystemRepository: RootSystemRepository = RealRootSystemRepository(noRootShell, provider)
-    override val moduleRepository: ModuleRepository = RealModuleRepository(noRootShell, rootSystemRepository)
-    override val superuserRepository: SuperuserRepository = RealSuperuserRepository(noRootShell, rootSystemRepository, resolver)
+    override val rootSystemRepository: RootSystemRepository =
+        RealRootSystemRepository(noRootShell, provider, resolver)
+    override val moduleRepository: ModuleRepository =
+        RealModuleRepository(noRootShell, rootSystemRepository)
+    override val superuserRepository: SuperuserRepository =
+        RealSuperuserRepository(noRootShell, rootSystemRepository, resolver)
     override val settingsRepository: SettingsRepository = InMemorySettingsRepository(initialSettings)
     override val zipStagingHelper: ZipStagingHelper? = null
 }

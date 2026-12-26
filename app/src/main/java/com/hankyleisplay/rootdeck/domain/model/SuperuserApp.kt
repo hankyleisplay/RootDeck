@@ -24,6 +24,7 @@ enum class SuperuserNotice {
     KSU_READ_ONLY,
     KSU_UNSUPPORTED,
     APATCH_READ_ONLY,
+    BACKEND_INDETERMINATE,
     MAGISK_DB_ERROR,
 }
 
@@ -31,6 +32,7 @@ data class SuperuserCapabilities(
     val canModify: Boolean = true,
     val notice: SuperuserNotice = SuperuserNotice.NONE,
     val detailMessage: String? = null,
+    val diagnostics: String? = null,
 )
 
 data class SuperuserApp(

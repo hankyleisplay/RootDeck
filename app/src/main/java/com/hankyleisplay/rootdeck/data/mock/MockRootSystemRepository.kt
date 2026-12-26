@@ -24,6 +24,11 @@ class MockRootSystemRepository(
 
     override fun observeSystemIntegrity(): StateFlow<SystemIntegrity> = systemIntegrity.asStateFlow()
 
+    override suspend fun preCheckStartup(everGranted: Boolean, previouslyDenied: Boolean): RootStatus =
+        rootStatus.value
+
+    override suspend fun requestRootAccess(): RootStatus = refreshStatus()
+
     override suspend fun refreshStatus(): RootStatus {
         val updated = rootStatus.value.copy(lastCheckedEpochMs = clockEpochMs())
         rootStatus.value = updated

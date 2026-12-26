@@ -56,11 +56,13 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import com.hankyleisplay.rootdeck.domain.model.AppIconType
 import com.hankyleisplay.rootdeck.domain.model.RootAccessState
+import com.hankyleisplay.rootdeck.domain.model.RootBackend
 import com.hankyleisplay.rootdeck.domain.model.SuPolicy
 import com.hankyleisplay.rootdeck.domain.model.SuperuserApp
 import com.hankyleisplay.rootdeck.domain.model.SuperuserNotice
 import com.hankyleisplay.rootdeck.ui.components.DeckCard
 import com.hankyleisplay.rootdeck.ui.components.DeckSearchField
+import com.hankyleisplay.rootdeck.ui.components.ExpandableDiagnosticsSection
 import com.hankyleisplay.rootdeck.ui.components.NoRootDegradationCard
 import com.hankyleisplay.rootdeck.ui.components.NoticeBanner
 import com.hankyleisplay.rootdeck.ui.components.StatusPill
@@ -79,6 +81,8 @@ fun SuperuserScreen(
     onRetryRoot: () -> Unit,
     onSwitchToMockMode: () -> Unit,
     modifier: Modifier = Modifier,
+    onRequestRoot: () -> Unit = onRetryRoot,
+    detectedManagerHint: RootBackend = RootBackend.NONE,
 ) {
     val strings = LocalAppStrings.current
     val ext = RootDeckThemeDefaults.colors
@@ -100,6 +104,8 @@ fun SuperuserScreen(
             NoRootDegradationCard(
                 accessState = uiState.rootAccessState,
                 errorMessage = null,
+                detectedManagerHint = detectedManagerHint,
+                onRequestRoot = onRequestRoot,
                 onRetry = onRetryRoot,
                 onSwitchToMock = onSwitchToMockMode,
             )
@@ -112,6 +118,7 @@ fun SuperuserScreen(
         SuperuserNotice.KSU_READ_ONLY -> strings.suKsuReadOnlyNotice
         SuperuserNotice.KSU_UNSUPPORTED -> uiState.capabilities.detailMessage ?: strings.suKsuUnsupportedNotice
         SuperuserNotice.APATCH_READ_ONLY -> strings.suApatchReadOnlyNotice
+        SuperuserNotice.BACKEND_INDETERMINATE -> strings.suBackendIndeterminateNotice
         SuperuserNotice.MAGISK_DB_ERROR -> uiState.capabilities.detailMessage ?: strings.suMagiskDbErrorNotice
     }
     val noticeIsError = uiState.capabilities.notice == SuperuserNotice.MAGISK_DB_ERROR
@@ -150,6 +157,9 @@ fun SuperuserScreen(
 
             if (!noticeText.isNullOrBlank()) {
                 NoticeBanner(text = noticeText, isError = noticeIsError)
+            }
+            if (!uiState.capabilities.diagnostics.isNullOrBlank()) {
+                ExpandableDiagnosticsSection(diagnostics = uiState.capabilities.diagnostics)
             }
 
             SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {

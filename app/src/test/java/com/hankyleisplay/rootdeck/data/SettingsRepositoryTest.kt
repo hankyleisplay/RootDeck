@@ -29,9 +29,12 @@ class SettingsRepositoryTest {
         repo.setThemeMode(ThemeMode.LIGHT)
         repo.setLanguage(AppLanguage.EN)
         repo.setUseMockMode(true)
+        repo.setRootGrantHistory(everGranted = false, previouslyDenied = true)
         assertEquals(ThemeMode.LIGHT, repo.observeSettings().value.themeMode)
         assertEquals(AppLanguage.EN, repo.observeSettings().value.language)
         assertTrue(repo.observeSettings().value.useMockMode)
+        assertFalse(repo.observeSettings().value.rootEverGranted)
+        assertTrue(repo.observeSettings().value.rootPreviouslyDenied)
     }
 
     @Test
@@ -44,15 +47,20 @@ class SettingsRepositoryTest {
         assertEquals(ThemeMode.DARK, firstRepo.observeSettings().value.themeMode)
         assertEquals(AppLanguage.ZH_TW, firstRepo.observeSettings().value.language)
         assertFalse(firstRepo.observeSettings().value.useMockMode)
+        assertFalse(firstRepo.observeSettings().value.rootEverGranted)
+        assertFalse(firstRepo.observeSettings().value.rootPreviouslyDenied)
 
         firstRepo.setThemeMode(ThemeMode.SYSTEM)
         firstRepo.setLanguage(AppLanguage.EN)
         firstRepo.setUseMockMode(true)
+        firstRepo.setRootGrantHistory(everGranted = true, previouslyDenied = false)
 
         val secondRepo = SharedPreferencesSettingsRepository(context)
         assertEquals(ThemeMode.SYSTEM, secondRepo.observeSettings().value.themeMode)
         assertEquals(AppLanguage.EN, secondRepo.observeSettings().value.language)
         assertTrue(secondRepo.observeSettings().value.useMockMode)
+        assertTrue(secondRepo.observeSettings().value.rootEverGranted)
+        assertFalse(secondRepo.observeSettings().value.rootPreviouslyDenied)
     }
 
     @Test

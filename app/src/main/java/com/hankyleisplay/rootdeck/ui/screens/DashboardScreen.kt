@@ -63,11 +63,14 @@ import androidx.compose.ui.unit.dp
 import com.hankyleisplay.rootdeck.domain.model.DeviceInfo
 import com.hankyleisplay.rootdeck.domain.model.QuickActionType
 import com.hankyleisplay.rootdeck.domain.model.RootAccessState
+import com.hankyleisplay.rootdeck.domain.model.RootBackend
 import com.hankyleisplay.rootdeck.domain.model.RootStatus
 import com.hankyleisplay.rootdeck.domain.model.SystemIntegrity
 import com.hankyleisplay.rootdeck.ui.components.DeckCard
+import com.hankyleisplay.rootdeck.ui.components.ExpandableDiagnosticsSection
 import com.hankyleisplay.rootdeck.ui.components.MockModeBanner
 import com.hankyleisplay.rootdeck.ui.components.NoRootDegradationCard
+import com.hankyleisplay.rootdeck.ui.components.NoticeBanner
 import com.hankyleisplay.rootdeck.ui.components.SectionHeader
 import com.hankyleisplay.rootdeck.ui.components.StatusPill
 import com.hankyleisplay.rootdeck.ui.i18n.AppStrings
@@ -88,10 +91,13 @@ fun DashboardScreen(
     onConfirmQuickAction: () -> Unit,
     onDismissQuickAction: () -> Unit,
     modifier: Modifier = Modifier,
+    onRequestRoot: () -> Unit = onRefresh,
 ) {
     val strings = LocalAppStrings.current
     val hasActiveRoot = uiState.accessState == RootAccessState.GRANTED ||
         uiState.accessState == RootAccessState.MOCK
+    val isIndeterminateBackend = uiState.accessState == RootAccessState.GRANTED &&
+        uiState.rootStatus.backend == RootBackend.INDETERMINATE
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -127,14 +133,34 @@ fun DashboardScreen(
                 NoRootDegradationCard(
                     accessState = uiState.accessState,
                     errorMessage = uiState.rootStatus.errorMessage,
+                    detectedManagerHint = uiState.rootStatus.detectedManagerHint,
+                    onRequestRoot = onRequestRoot,
                     onRetry = onRefresh,
                     onSwitchToMock = onSwitchToMockMode,
                 )
+            }
+            if (!uiState.rootStatus.diagnostics.isNullOrBlank()) {
+                item {
+                    ExpandableDiagnosticsSection(diagnostics = uiState.rootStatus.diagnostics)
+                }
             }
             item {
                 DeviceInfoCard(deviceInfo = uiState.deviceInfo)
             }
         } else {
+            if (isIndeterminateBackend) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        NoticeBanner(
+                            text = strings.backendIndeterminateNotice,
+                            isError = false,
+                        )
+                        if (!uiState.rootStatus.diagnostics.isNullOrBlank()) {
+                            ExpandableDiagnosticsSection(diagnostics = uiState.rootStatus.diagnostics)
+                        }
+                    }
+                }
+            }
             item {
                 QuickActionsSection(onQuickActionClick = onQuickActionClick)
             }
@@ -294,35 +320,46 @@ private fun RootStatusHeroCard(
     val ext = RootDeckThemeDefaults.colors
     val accessState = rootStatus.accessState
     val isActive = accessState == RootAccessState.GRANTED || accessState == RootAccessState.MOCK
-    val isDenied = accessState == RootAccessState.DENIED
-    val isChecking = accessState == RootAccessState.CHECKING
+    val isIndeterminate = accessState == RootAccessState.GRANTED && rootStatus.backend == RootBackend.INDETERMINATE
+    val isWarning = accessState == RootAccessState.DENIED ||
+        accessState == RootAccessState.TIMED_OUT ||
+        accessState == RootAccessState.MANAGER_GRANT_REQUIRED ||
+        isIndeterminate
+    val isPending = accessState == RootAccessState.CHECKING ||
+        accessState == RootAccessState.NEEDS_REQUEST ||
+        accessState == RootAccessState.REQUESTING
 
     val statusTitle = when (accessState) {
         RootAccessState.GRANTED -> strings.rootActive
         RootAccessState.MOCK -> strings.rootMockActive
         RootAccessState.DENIED -> strings.rootDenied
+        RootAccessState.TIMED_OUT -> strings.rootTimedOut
+        RootAccessState.NEEDS_REQUEST -> strings.rootNeedsRequest
+        RootAccessState.REQUESTING -> strings.rootRequesting
+        RootAccessState.MANAGER_GRANT_REQUIRED -> strings.rootManagerGrant
         RootAccessState.NO_ROOT -> strings.rootNotFound
         RootAccessState.CHECKING -> strings.rootChecking
     }
 
     val ringColors = when {
-        isActive -> listOf(ext.ringStart, ext.ringMid, ext.ringEnd, ext.ringStart)
-        isDenied -> listOf(ext.warning, ext.warning.copy(alpha = 0.7f), ext.warning)
-        isChecking -> listOf(ext.ringStart.copy(alpha = 0.7f), ext.ringMid.copy(alpha = 0.7f), ext.ringStart.copy(alpha = 0.7f))
+        isActive && !isIndeterminate -> listOf(ext.ringStart, ext.ringMid, ext.ringEnd, ext.ringStart)
+        isWarning -> listOf(ext.warning, ext.warning.copy(alpha = 0.7f), ext.warning)
+        isPending -> listOf(ext.ringStart.copy(alpha = 0.7f), ext.ringMid.copy(alpha = 0.7f), ext.ringStart.copy(alpha = 0.7f))
         else -> listOf(MaterialTheme.colorScheme.error, MaterialTheme.colorScheme.error.copy(alpha = 0.7f), MaterialTheme.colorScheme.error)
     }
 
     val accentTint = when {
-        isActive -> MaterialTheme.colorScheme.primary
-        isDenied -> ext.warning
-        isChecking -> MaterialTheme.colorScheme.primary
+        isActive && !isIndeterminate -> MaterialTheme.colorScheme.primary
+        isWarning -> ext.warning
+        isPending -> MaterialTheme.colorScheme.primary
         else -> MaterialTheme.colorScheme.error
     }
 
     val sweepAngle = when {
+        isIndeterminate -> 220f
         isActive -> 308f
-        isDenied -> 130f
-        isChecking -> 90f
+        isWarning -> 130f
+        isPending -> 90f
         else -> 56f
     }
 
@@ -336,7 +373,7 @@ private fun RootStatusHeroCard(
                 .background(
                     Brush.radialGradient(
                         colors = listOf(
-                            if (isActive) {
+                            if (isActive && !isIndeterminate) {
                                 ext.heroGlow.copy(alpha = if (ext.isDark) 0.55f else 0.7f)
                             } else {
                                 accentTint.copy(alpha = if (ext.isDark) 0.14f else 0.12f)
@@ -431,7 +468,11 @@ private fun RootStatusHeroCard(
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                imageVector = if (isActive || isChecking) Icons.Rounded.VerifiedUser else Icons.Rounded.GppBad,
+                                imageVector = when {
+                                    isIndeterminate -> Icons.Rounded.WarningAmber
+                                    isActive || isPending -> Icons.Rounded.VerifiedUser
+                                    else -> Icons.Rounded.GppBad
+                                },
                                 contentDescription = null,
                                 tint = accentTint,
                                 modifier = Modifier.size(26.dp),
@@ -440,20 +481,30 @@ private fun RootStatusHeroCard(
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = statusTitle,
-                            style = MaterialTheme.typography.titleLarge,
+                            style = if (isActive) {
+                                MaterialTheme.typography.titleLarge
+                            } else {
+                                MaterialTheme.typography.titleMedium
+                            },
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = if (isActive) {
-                                "${rootStatus.backend.displayName} · ${rootStatus.backendVersion.substringBefore(" ")}"
-                            } else {
-                                "su -c id"
+                            text = when {
+                                isIndeterminate -> strings.backendIndeterminateShort
+                                isActive -> "${rootStatus.backend.displayName} · ${rootStatus.backendVersion.substringBefore(" ")}"
+                                accessState == RootAccessState.MANAGER_GRANT_REQUIRED && rootStatus.detectedManagerHint != RootBackend.NONE ->
+                                    rootStatus.detectedManagerHint.displayName
+                                else -> "su -c id"
                             },
                             style = MaterialTheme.typography.labelMedium,
                             color = accentTint,
                             fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -461,14 +512,14 @@ private fun RootStatusHeroCard(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 StatusPill(
-                    text = if (isActive) {
-                        "${strings.workingModePrefix}: ${rootStatus.workingMode} · su ${rootStatus.suVersion}"
-                    } else {
-                        "Magisk / KernelSU / APatch"
+                    text = when {
+                        isIndeterminate -> "${strings.backendIndeterminateShort} · su ${rootStatus.suVersion}"
+                        isActive -> "${strings.workingModePrefix}: ${rootStatus.workingMode} · su ${rootStatus.suVersion}"
+                        else -> "Magisk / KernelSU / APatch"
                     },
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                     contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    dotColor = if (isActive) ext.success else accentTint,
+                    dotColor = if (isActive && !isIndeterminate) ext.success else accentTint,
                 )
 
                 if (isActive) {

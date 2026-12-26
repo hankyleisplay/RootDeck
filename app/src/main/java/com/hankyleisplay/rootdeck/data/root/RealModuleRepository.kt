@@ -91,6 +91,13 @@ class RealModuleRepository(
                 errorMessage = "尚未取得 Root 授權，無法安裝模組 ZIP",
             )
         }
+        if (status.backend == RootBackend.INDETERMINATE) {
+            return ModuleInstallResult(
+                success = false,
+                output = "",
+                errorMessage = "無法判定目前實際提供 su 的 Root 後端，已停用模組 ZIP 安裝以避免送錯後端",
+            )
+        }
         if (status.backend == RootBackend.NONE || status.backend == RootBackend.OTHER) {
             return ModuleInstallResult(
                 success = false,

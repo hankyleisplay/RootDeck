@@ -4,14 +4,19 @@ enum class RootBackend(val displayName: String) {
     KERNEL_SU("KernelSU"),
     MAGISK("Magisk"),
     APATCH("APatch"),
+    INDETERMINATE("無法判定"),
     OTHER("su"),
     NONE("None"),
 }
 
 enum class RootAccessState {
+    NEEDS_REQUEST,
+    REQUESTING,
     CHECKING,
     GRANTED,
     DENIED,
+    TIMED_OUT,
+    MANAGER_GRANT_REQUIRED,
     NO_ROOT,
     MOCK,
 }
@@ -44,4 +49,6 @@ data class RootStatus(
     val lastCheckedEpochMs: Long,
     val accessState: RootAccessState = if (isRooted) RootAccessState.GRANTED else RootAccessState.NO_ROOT,
     val errorMessage: String? = null,
+    val detectedManagerHint: RootBackend = RootBackend.NONE,
+    val diagnostics: String? = null,
 )

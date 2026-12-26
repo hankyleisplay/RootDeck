@@ -11,6 +11,8 @@ interface RootSystemRepository {
     fun observeRootStatus(): StateFlow<RootStatus>
     fun observeDeviceInfo(): StateFlow<DeviceInfo>
     fun observeSystemIntegrity(): StateFlow<SystemIntegrity>
+    suspend fun preCheckStartup(everGranted: Boolean, previouslyDenied: Boolean): RootStatus
+    suspend fun requestRootAccess(): RootStatus
     suspend fun refreshStatus(): RootStatus
     suspend fun executeQuickAction(action: QuickActionType): QuickActionResult
 }

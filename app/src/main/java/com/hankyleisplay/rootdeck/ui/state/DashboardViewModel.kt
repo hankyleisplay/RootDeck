@@ -40,6 +40,7 @@ data class DashboardUiState(
 
 sealed interface DashboardEvent {
     data object Refreshed : DashboardEvent
+    data object RootGranted : DashboardEvent
     data class QuickActionDone(val result: QuickActionResult) : DashboardEvent
 }
 
@@ -107,21 +108,84 @@ class DashboardViewModel(
         ),
     )
 
+    fun initializeOnStart() {
+        viewModelScope.launch {
+            val currentSettings = settingsRepository.observeSettings().value
+            if (currentSettings.useMockMode) {
+                return@launch
+            }
+            isRefreshing.value = true
+            try {
+                val status = rootSystemRepository.preCheckStartup(
+                    everGranted = currentSettings.rootEverGranted,
+                    previouslyDenied = currentSettings.rootPreviouslyDenied,
+                )
+                handleGrantTransition(status, isExplicitRequest = false)
+            } finally {
+                isRefreshing.value = false
+            }
+        }
+    }
+
+    fun requestRootAccess() {
+        if (isRefreshing.value) return
+        viewModelScope.launch {
+            isRefreshing.value = true
+            try {
+                val status = rootSystemRepository.requestRootAccess()
+                handleGrantTransition(status, isExplicitRequest = true)
+            } finally {
+                isRefreshing.value = false
+            }
+        }
+    }
+
     fun refresh(emitEvent: Boolean = true) {
         viewModelScope.launch {
             isRefreshing.value = true
             try {
                 val status = rootSystemRepository.refreshStatus()
-                if (status.accessState == RootAccessState.GRANTED || status.accessState == RootAccessState.MOCK) {
-                    moduleRepository.refreshModules()
-                    superuserRepository.refreshPolicies()
-                }
+                handleGrantTransition(status, isExplicitRequest = false)
                 if (emitEvent) {
                     _events.tryEmit(DashboardEvent.Refreshed)
                 }
             } finally {
                 isRefreshing.value = false
             }
+        }
+    }
+
+    private suspend fun handleGrantTransition(
+        status: RootStatus,
+        isExplicitRequest: Boolean,
+    ) {
+        when (status.accessState) {
+            RootAccessState.GRANTED -> {
+                if (!settingsRepository.observeSettings().value.useMockMode) {
+                    settingsRepository.setRootGrantHistory(everGranted = true, previouslyDenied = false)
+                }
+                moduleRepository.refreshModules()
+                superuserRepository.refreshPolicies()
+                if (isExplicitRequest) {
+                    _events.tryEmit(DashboardEvent.RootGranted)
+                }
+            }
+            RootAccessState.MOCK -> {
+                moduleRepository.refreshModules()
+                superuserRepository.refreshPolicies()
+            }
+            RootAccessState.DENIED -> {
+                if (!settingsRepository.observeSettings().value.useMockMode) {
+                    settingsRepository.setRootGrantHistory(everGranted = false, previouslyDenied = true)
+                }
+            }
+            RootAccessState.TIMED_OUT,
+            RootAccessState.NO_ROOT,
+            RootAccessState.MANAGER_GRANT_REQUIRED,
+            RootAccessState.NEEDS_REQUEST,
+            RootAccessState.REQUESTING,
+            RootAccessState.CHECKING,
+            -> Unit
         }
     }
 

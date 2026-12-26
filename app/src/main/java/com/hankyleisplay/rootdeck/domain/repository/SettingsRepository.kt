@@ -10,4 +10,5 @@ interface SettingsRepository {
     suspend fun setThemeMode(mode: ThemeMode)
     suspend fun setLanguage(language: AppLanguage)
     suspend fun setUseMockMode(enabled: Boolean)
+    suspend fun setRootGrantHistory(everGranted: Boolean, previouslyDenied: Boolean)
 }

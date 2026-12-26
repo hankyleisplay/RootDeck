@@ -167,7 +167,7 @@ fun RootDeckMainContent(
 
     LaunchedEffect(settings.useMockMode, autoRefreshOnStart) {
         if (autoRefreshOnStart) {
-            dashboardViewModel.refresh(emitEvent = false)
+            dashboardViewModel.initializeOnStart()
         }
     }
 
@@ -175,6 +175,7 @@ fun RootDeckMainContent(
         dashboardViewModel.events.collect { event ->
             val message = when (event) {
                 DashboardEvent.Refreshed -> strings.rootRefreshedMessage
+                DashboardEvent.RootGranted -> strings.rootGrantedMessage
                 is DashboardEvent.QuickActionDone -> {
                     val label = quickActionLabel(event.result.action, strings)
                     when {
@@ -290,6 +291,7 @@ fun RootDeckMainContent(
                     onQuickActionClick = dashboardViewModel::requestQuickAction,
                     onConfirmQuickAction = dashboardViewModel::confirmQuickAction,
                     onDismissQuickAction = dashboardViewModel::dismissQuickAction,
+                    onRequestRoot = dashboardViewModel::requestRootAccess,
                     modifier = contentModifier,
                 )
 
@@ -315,6 +317,8 @@ fun RootDeckMainContent(
                     onDismissInstallDialog = modulesViewModel::onDismissInstallDialog,
                     onRetryRoot = { dashboardViewModel.refresh(emitEvent = true) },
                     onSwitchToMockMode = dashboardViewModel::switchToMockMode,
+                    onRequestRoot = dashboardViewModel::requestRootAccess,
+                    detectedManagerHint = dashboardState.rootStatus.detectedManagerHint,
                     modifier = contentModifier,
                 )
 
@@ -325,6 +329,8 @@ fun RootDeckMainContent(
                     onTogglePolicy = superuserViewModel::onTogglePolicy,
                     onRetryRoot = { dashboardViewModel.refresh(emitEvent = true) },
                     onSwitchToMockMode = dashboardViewModel::switchToMockMode,
+                    onRequestRoot = dashboardViewModel::requestRootAccess,
+                    detectedManagerHint = dashboardState.rootStatus.detectedManagerHint,
                     modifier = contentModifier,
                 )
 
