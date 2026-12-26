@@ -1,6 +1,11 @@
 package com.hankyleisplay.rootdeck
 
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -20,7 +25,6 @@ import com.hankyleisplay.rootdeck.ui.screens.DashboardScreen
 import com.hankyleisplay.rootdeck.ui.state.DashboardUiState
 import com.hankyleisplay.rootdeck.ui.theme.LocalReducedMotion
 import com.hankyleisplay.rootdeck.ui.theme.RootDeckTheme
-import androidx.compose.runtime.CompositionLocalProvider
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
@@ -156,19 +160,23 @@ class RootDeckScreenshotTest {
                     LocalAppStrings provides ZhTwStrings,
                     LocalReducedMotion provides true,
                 ) {
-                    DashboardScreen(
-                        uiState = state,
-                        onRefresh = {},
-                        onSwitchToMockMode = {},
-                        onSwitchToRealMode = {},
-                        onQuickActionClick = {},
-                        onConfirmQuickAction = {},
-                        onDismissQuickAction = {},
-                    )
+                    Surface(color = MaterialTheme.colorScheme.background) {
+                        DashboardScreen(
+                            uiState = state,
+                            onRefresh = {},
+                            onSwitchToMockMode = {},
+                            onSwitchToRealMode = {},
+                            onQuickActionClick = {},
+                            onConfirmQuickAction = {},
+                            onDismissQuickAction = {},
+                        )
+                    }
                 }
             }
         }
         composeTestRule.waitForIdle()
-        composeTestRule.onRoot().captureRoboImage(filePath = "build/test-screenshots/dashboard-wide-magisk.png")
+        composeTestRule.onNodeWithText("Root Active").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Magisk · 31.1").assertIsDisplayed()
+        composeTestRule.onNodeWithText("模式: magiskd · su 31.1").assertIsDisplayed()
     }
 }
