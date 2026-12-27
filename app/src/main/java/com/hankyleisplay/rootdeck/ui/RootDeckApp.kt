@@ -469,6 +469,7 @@ fun RootDeckMainContent(
                     updateUiState = updateState,
                     onAutoCheckUpdatesChange = settingsViewModel::setAutoCheckUpdates,
                     onCheckUpdatesNow = updateViewModel::checkNowManual,
+                    onCopyDiagnosticsReport = { copyDiagnosticsAction("") },
                     modifier = contentModifier,
                 )
             }

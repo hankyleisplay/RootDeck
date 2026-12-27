@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Gavel
@@ -29,6 +30,7 @@ import androidx.compose.material.icons.rounded.SettingsBrightness
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -78,6 +80,7 @@ fun SettingsScreen(
     updateUiState: UpdateUiState = UpdateUiState(),
     onAutoCheckUpdatesChange: (Boolean) -> Unit = {},
     onCheckUpdatesNow: () -> Unit = {},
+    onCopyDiagnosticsReport: () -> Unit = {},
 ) {
     val strings = LocalAppStrings.current
     val ext = RootDeckThemeDefaults.colors
@@ -406,6 +409,39 @@ fun SettingsScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
+                    }
+                }
+            }
+        }
+
+        // Diagnostics report (always available, not tied to error states)
+        item {
+            DeckCard(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    SettingsSectionHeader(
+                        icon = Icons.Rounded.BugReport,
+                        title = strings.diagnosticsSectionTitle,
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        text = strings.diagnosticsSectionDescription,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedButton(
+                        onClick = onCopyDiagnosticsReport,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ContentCopy,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(text = strings.copyDiagnosticsButton)
                     }
                 }
             }
